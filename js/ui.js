@@ -31,10 +31,13 @@ export function loadCoopStats(kind) {
 export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.best); save(COOP_KEY + 'hearts', st.hearts); }
 
 function coopInfo() {
+  const total = COOP.sintonia.levels.length, secret = loadCoopStats('sintonia').best > total; // fez os 5 níveis
   for (const b of document.querySelectorAll('[data-coop]')) {
-    const kind = b.dataset.coop, st = loadCoopStats(kind);
-    b.querySelector('small').textContent = TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.max(1, st.best) : st.best)
-      .replace('{t}', COOP.sintonia.levels.length).replace('{h}', st.hearts);
+    const kind = b.dataset.coop, st = loadCoopStats(kind), locked = kind === 'bridge' && !secret;
+    b.disabled = locked;
+    b.querySelector('.nm').textContent = locked ? TEXTS.secretName : TEXTS.coopNames[kind];
+    b.querySelector('small').textContent = locked ? TEXTS.secretInfo
+      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', st.hearts);
   }
   $('btn-cards').textContent = TEXTS.myCards.replace('{n}', loadCards().length);
 }
@@ -217,7 +220,7 @@ export function initUI(h) {
 // Menu Conexão: escolhe o desafio e onde jogar (neste celular ou criando uma sala online).
 // Níveis da "Nossa Sintonia": os liberados dá pra escolher; os outros aparecem com cadeado.
 function fillLevels() {
-  const open = Math.max(1, loadCoopStats('sintonia').best);
+  const open = Math.min(COOP.sintonia.levels.length + 1, Math.max(1, loadCoopStats('sintonia').best));
   $('coop-levels').replaceChildren(...COOP.sintonia.levels.map((lv, i) => {
     const b = document.createElement('button');
     b.className = 'chip lvl';
@@ -349,6 +352,8 @@ export function rematchWait(name) {
   b.textContent = fill(TEXTS.rematchWait, name);
 }
 
+export function overNote(text) { $('over-note').textContent = text; }
+
 export function rematchAsk(name) { $('over-note').textContent = fill(TEXTS.rematchAsk, name); }
 
 export function setMuteIcon(muted) {
@@ -370,7 +375,7 @@ export function setHud(m, visible) {
   if (!m) return;
   hud.classList.toggle('local', m.mode === 'local');
   hud.classList.toggle('coop', !!m.coop);
-  hud.classList.toggle('sintonia', !!m.coop && m.coop.kind === 'sintonia');
+  hud.classList.toggle('sintonia', !!m.coop && (m.coop.kind === 'sintonia' || m.coop.kind === 'bridge')); // com barra de progresso
   $('net-ping').hidden = m.mode !== 'online';
   for (const s of [0, 1]) {
     const key = m.keys[s];
@@ -388,6 +393,7 @@ export function updateHud(m, pw, cpu = [false, false], co = null) {
     const n = String(c.kind === 'letters' ? c.score : m.rally);
     const info = c.kind === 'letters' ? TEXTS.lettersHud.replace('{h}', h)
       : c.kind === 'sintonia' ? sintoniaInfo(c, h)
+      : c.kind === 'bridge' ? (c.time > 0 ? TEXTS.timeHud.replace('{s}', Math.ceil(c.time)) : '') + TEXTS.bridgeHud.replace('{p}', Math.floor(progressOf(c) * 100))
         : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
     const wd = Math.round(progressOf(c) * 100) + '%'; // barra de sintonia (pontos ou missões)
     for (const s of [0, 1]) {

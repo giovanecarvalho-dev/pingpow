@@ -2,8 +2,8 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.7.0',
-  VERSION_LABEL: 'v0.7 Conexão',
+  VERSION: '0.8.0',
+  VERSION_LABEL: 'v0.8 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
@@ -13,6 +13,7 @@ export const CONFIG = {
     b: { name: 'Jogadora B', color: '#4cc9f0', hair: '#1e1726' },
   },
   WIN_MESSAGE: '{nome} venceu! 💖',
+  REUNION_MESSAGE: 'Nenhuma distância separa a gente. 💖', // frase do reencontro ("Distância não separa"): a cliente pode trocar
   RULES: {
     pointsToWin: DEBUG ? 3 : 11, winBy: 2, serveEvery: 2,
     serveDelay: 1, serveMaxDeg: 20, pointPause: 0.8,
@@ -97,6 +98,15 @@ export const CONFIG = {
           missions: [{ t: 'hearts', n: 3 }, { t: 'stars', n: 2 }, { t: 'alternate', n: 5 }, { t: 'streak', n: 6 }] },
       ],
     },
+    bridge: {       // "Distância não separa": fase secreta, abre depois do nível 5 da Sintonia
+      ball: { start: 215, up: 1.015, max: 460 },
+      goal: 40,                 // pedaços de ponte pra completar
+      perHit: 1, streakBonus: 0.1, maxMult: 3, // cada rebatida constrói 1 + 10% da sequência (no máximo 3): sequência maior, ponte mais rápida
+      time: 100,                // segundos pra construir
+      planks: 10,               // tábuas desenhadas (metade sai de cada cidade e elas se encontram no meio)
+      meetSecs: 3,              // as duas andando até o meio da ponte, antes da frase
+      hearts: 20,               // corações ao completar
+    },
   },
   FX: {
     hitStop: 0.035, smashStop: 0.11, pointStop: 0.07, // pausas de impacto (s)
@@ -157,8 +167,13 @@ export const CONFIG = {
     paused: 'Pausado', resume: 'Continuar', menu: 'Menu', rematch: 'Revanche',
     rotate: 'Gire o celular 📱',
     coop: 'Conexão 💞', coopSub: 'Vocês duas contra o jogo: ou vencem juntas, ou tentam de novo.',
-    coopNames: { rally: 'Não deixa cair!', letters: 'Cartas que atravessam a distância', sintonia: 'Nossa Sintonia' },
-    coopInfo: { rally: 'Recorde: {n} · ❤️ {h}', letters: '{n} cartas abertas · ❤️ {h}', sintonia: 'Nível {n} de {t} · ❤️ {h}' },
+    coopNames: { rally: 'Não deixa cair!', letters: 'Cartas que atravessam a distância', sintonia: 'Nossa Sintonia', bridge: 'Distância não separa 🌉' },
+    coopInfo: { rally: 'Recorde: {n} · ❤️ {h}', letters: '{n} cartas abertas · ❤️ {h}', sintonia: 'Nível {n} de {t} · ❤️ {h}',
+      bridge: 'Pontes construídas: {n} · ❤️ {h}' },
+    secretName: '🔒 Fase secreta', secretInfo: 'Completem os 5 níveis da Nossa Sintonia 💕',
+    secretFound: '🌉 Uma fase secreta apareceu no menu Conexão!',
+    bridgeHud: '🌉 {p}%', bridgeStart: 'Distância não separa', bridgeGoal: 'Cada rebatida constrói a ponte: quanto maior a sequência, mais rápido 💕',
+    reunionSub: '+{h} ❤️ · a ponte ficou pronta', bridgeTimeUp: 'A ponte ainda não ficou pronta. Tentem de novo!', playAgain: 'Jogar de novo 💕',
     levelHud: 'Nível {n} · ❤️ {h}', levelItem: '{n}. {nome}',
     levelStart: 'Nível {n}: {nome}', levelGoal: 'Acertem os objetos pra encher a barra de sintonia 💕',
     lockHint: '🔒 abre com {n} rebatidas seguidas',

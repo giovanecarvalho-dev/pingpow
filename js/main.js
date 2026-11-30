@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { initInput, applyInput, setSingleSide, resetInput } from './input.js';
 import { createMatch, updateMatch, isWin } from './match.js';
 import { levelOf } from './coop.js';
-import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts } from './render.js';
+import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts, setTheme } from './render.js';
 import { loadSprites } from './sprites.js';
 import { PADDLE_Y, stepPaddle } from './physics.js';
 import * as ui from './ui.js';
@@ -42,6 +42,7 @@ let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
 let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei ({ kind, lvl }; null = competitivo)
 let coopStats = null; // { best, hearts } do desafio atual, guardados no celular
 let cardPool = [], cardBag = []; // cartas ({ t: texto, w: quem escreveu }) e o saquinho de sorteio (sem repetir)
+let meeting = false;  // "Distância não separa": as duas andando até o meio da ponte (antes da tela final)
 
 function newGame(mode, keys, level, aiSides, coop = null, lvl = 1) {
   const ais = [null, null];
@@ -80,6 +81,11 @@ function beginMatch(g) {
   game = g;
   coopStats = g.m.coop ? ui.loadCoopStats(g.m.coop.kind) : null;
   takeTableHearts();
+  meeting = false;
+  setTheme(g.m.coop && g.m.coop.kind === 'bridge' ? 'bridge' : null);
+  if (g.m.coop && g.m.coop.kind === 'bridge') {
+    setTimeout(() => { if (game === g) ui.toast(TEXTS.bridgeStart, 2.6, 'rally', TEXTS.bridgeGoal); }, 300);
+  }
   if (g.m.coop && g.m.coop.kind !== 'rally') resetCards(); // carta: desafio próprio e objeto 💌 da sintonia
   const lv = g.m.coop && levelOf(g.m.coop);
   if (lv) {
@@ -110,6 +116,8 @@ function toMenu(msg) {
   game = null;
   fx.clear();
   takeTableHearts();
+  meeting = false;
+  setTheme(null);
   ui.setHud(null, false);
   ui.netWait(false);
   ui.show('menu');
@@ -292,7 +300,8 @@ function onTimeUp(g, e, live) {
   audio.music(null);
   sfx.lose();
   setTimeout(() => { if (state === 'GAME_OVER') audio.music('menu'); }, 2200);
-  ui.showCoopOver(g.m, TEXTS.timeUp, TEXTS.timeUpSub.replace('{n}', c.level).replace('{nome}', levelOf(c).name), TEXTS.tryAgain);
+  const lv = levelOf(c);
+  ui.showCoopOver(g.m, TEXTS.timeUp, lv ? TEXTS.timeUpSub.replace('{n}', c.level).replace('{nome}', lv.name) : TEXTS.bridgeTimeUp, TEXTS.tryAgain);
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
 }
@@ -304,15 +313,45 @@ function onLevelUp(g, e, live) {
   if (!live) return;
   state = 'GAME_OVER';
   const c = g.m.coop, last = c.level >= COOP.sintonia.levels.length;
-  if (!last && c.level + 1 > coopStats.best) coopStats.best = c.level + 1; // nível liberado
+  const found = last && coopStats.best <= COOP.sintonia.levels.length; // 1ª vez: abre a fase secreta
+  if (c.level + 1 > coopStats.best) coopStats.best = c.level + 1; // nível liberado (depois do último: a fase secreta)
   addHearts(COOP.sintonia.levelHearts);
   if (hostCoop) hostCoop.lvl = nextLevel(c);
   sfx.final();
   audio.music('win');
   ui.showCoopOver(g.m, last ? TEXTS.allDone : TEXTS.levelDone,
     TEXTS.levelReward.replace('{h}', COOP.sintonia.levelHearts).replace('{nome}', levelOf(c).name), last ? TEXTS.levelAgain : TEXTS.levelNext);
+  if (found) ui.overNote(TEXTS.secretFound);
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
+}
+
+// ---------- Distância não separa ----------
+function onPlank(g, e) {
+  fx.burst(e.x, e.y, 10, C.hearts, { heart: true, speed: [20, 80], life: [0.5, 1], grav: -30, drag: 2 });
+  fx.ring(e.x, e.y, '#ffd23f', 18, 0.4);
+}
+
+// Ponte pronta: as duas andam até o meio e se encontram; depois, a frase do reencontro.
+function onBuilt(g, e, live) {
+  g.m.coop.won = true; // na convidada, a réplica fica sabendo por aqui
+  fx.confetti(FX.confetti);
+  fx.flash('#fff', 0.5);
+  if (!live) return;
+  state = 'GAME_OVER';
+  meeting = true;
+  coopStats.best++; // pontes construídas
+  addHearts(COOP.bridge.hearts);
+  sfx.final();
+  audio.music('win');
+  setTimeout(() => {
+    if (game !== g || state !== 'GAME_OVER') return;
+    meeting = false;
+    fx.confetti(FX.confetti / 2);
+    ui.showCoopOver(g.m, CONFIG.REUNION_MESSAGE, TEXTS.reunionSub.replace('{h}', COOP.bridge.hearts), TEXTS.playAgain);
+    if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
+    if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
+  }, COOP.bridge.meetSecs * 1000 + 900);
 }
 
 // ---------- Cartas que atravessam a distância ----------
@@ -426,6 +465,8 @@ function handleEvents(g, live) {
     else if (e.type === 'levelup') onLevelUp(g, e, live);
     else if (e.type === 'mission') onMission(g, e, live);
     else if (e.type === 'timeup') onTimeUp(g, e, live);
+    else if (e.type === 'plank') { onPlank(g, e); if (live) sfx.rally(); }
+    else if (e.type === 'built') onBuilt(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
   if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
@@ -603,7 +644,7 @@ function frame(now) {
   if (onlineGame() && now - lastPingUi > 500) { lastPingUi = now; ui.setPing(net.getPing()); }
   const shown = state === 'MENU' || state === 'BOOT' ? demo : game;
   const ready = shown && !(shown.replica && shown.off == null); // convidada: espera o 1º snapshot
-  draw(ready ? shown.m : null, dt, state === 'GAME_OVER');
+  draw(ready ? shown.m : null, dt, state === 'GAME_OVER' && !meeting); // no encontro da ponte, sem escurecer
   if (CONFIG.DEBUG) {
     fpsT += dt; fpsN++;
     if (fpsT >= 0.5) { ui.setFps(Math.round(fpsN / fpsT)); fpsT = 0; fpsN = 0; }

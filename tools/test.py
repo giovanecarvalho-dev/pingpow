@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-# Teste completo antes de publicar (regra 13). Uso: python3 tools/test.py   (~3 min)
+# Teste completo antes de publicar (regra 13). Uso: python3 tools/test.py   (~5 min) · só alguns: python3 tools/test.py bridge online
 # Confere: sintaxe dos JS, bola não atravessa a raquete, service worker em dia e, no Chrome headless:
 # CPU × CPU, 2 Jogadoras, online com duas "jogadoras" (partida, revanche, pausa, queda, saída),
 # código errado, sprites (com provisórios) e offline + atualização do service worker.
 # Só biblioteca padrão. Precisa de google-chrome e node. Sem Pillow, pula os sprites; sem internet, pula o online.
-import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+from itertools import zip_longest
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -166,6 +167,28 @@ def t_missions(base):
     record('Conexão: níveis 3 a 5 (missões, assistência, obstáculo, tempo e tentar de novo)', t0, ok, text)
 
 
+# Distância não separa: travada até os 5 níveis da Sintonia; depois, as CPUs constroem a ponte e as duas se encontram.
+BRIDGE = 'document.querySelector("[data-coop=bridge]")'
+def t_bridge(base):
+    t0 = time.time()
+    ok, text = browser('bridge', base + '/?debug=1&bot=easy&online=1', BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', BRIDGE + '.disabled && ' + BRIDGE + '.textContent.includes("secreta")', 'fase secreta travada'],
+        ['eval', 'localStorage.setItem("pingpow.coop.best.sintonia", "6")'],
+        ['tapsel', '#btn-coop-back'], ['wait', 0.4], ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', '!' + BRIDGE + '.disabled', 'liberada depois dos 5 níveis'],
+        ['tapsel', '[data-coop="bridge"]'], ['wait', 0.3], ['tapsel', '#btn-coop-here'], ['wait', 0.5],
+        ['expect', COOP + '.time > 30', 'ponte contra o tempo'],
+        ['until', COOP + '.state === "GAME_OVER"', 150], ['wait', 1],
+        ['expect', hid('screen-over'), 'encontro antes da tela final'],
+        ['until', vis('screen-over'), 8],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("distância")', 'frase do reencontro'],
+        ['until', COOP + '.state === "PLAYING"', 10],                    # a CPU tocou em Jogar de novo
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 0.6], ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', BRIDGE + '.textContent.includes("construídas: 1")', 'ponte contada no menu']])
+    record('Conexão: Distância não separa (fase secreta, ponte, encontro e frase)', t0, ok, text)
+
+
 # Nossa Sintonia online: o nível vai junto na sala; as duas completam e passam pro próximo (as duas confirmam).
 def t_sintonia_online(base):
     t0 = time.time()
@@ -215,6 +238,31 @@ def t_missions_online(base):
         fg = ex.submit(browser, 'missions-guest', base + '/?debug=1&bot=easy&online=1', guest)
         (okh, th), (okg, tg) = fh.result(), fg.result()
     record('Conexão online: nível 5 (obstáculos, tempo e assistência na convidada)', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
+# Distância não separa online: a ponte cresce nas duas telas e as duas veem o encontro e a frase.
+def t_bridge_online(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-bridge.txt')
+    end = [['until', COOP + '.state === "GAME_OVER"', 150], ['wait', 1],
+           ['expect', hid('screen-over'), 'encontro antes da tela final'],
+           ['until', vis('screen-over'), 8],
+           ['expect', 'document.getElementById("over-msg").textContent.includes("distância")', 'frase do reencontro']]
+    host = BOOT + [
+        ['eval', 'localStorage.setItem("pingpow.coop.best.sintonia", "6")'],
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="bridge"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45]] + end
+    guest = BOOT + [
+        ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45], ['until', COOP + '.score >= 3', 40],
+        ['expect', '/⏱.*🌉/.test(document.getElementById("name-0").textContent)', 'tempo e ponte no HUD da convidada']] + end + [['wait', 2]]
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'bridge-host', base + '/?debug=1&bot=easy&online=1', host)
+        fg = ex.submit(browser, 'bridge-guest', base + '/?debug=1&bot=easy&online=1', guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('Conexão online: Distância não separa (ponte, encontro e frase nas duas)', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
 # Conexão online ("Cartas"): quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar.
@@ -302,7 +350,7 @@ def t_sprites():
     proj = copy_project('proj-sprites')
     code, text = run([PY, 'tools/fake_sprites.py', os.path.join(proj, 'assets', 'sprites')])
     code2, text2 = run([PY, 'tools/sprites.py', proj])
-    if code or code2 or '28 de 28' not in text2:
+    if code or code2 or '35 de 35' not in text2:
         record('sprites (provisórios)', t0, False, text + text2); return
     port = free_port(); srv = serve(proj, port)
     try:
@@ -363,17 +411,28 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base), lambda: t_sintonia(base), lambda: t_missions(base)]
-    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base), lambda: t_sintonia_online(base), lambda: t_missions_online(base)]
-    else: print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
+    local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge]
+    duo = [t_online, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online]  # abrem 2 Chromes
+    if internet(): local.append(t_badcode)
+    else: duo = []; print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:
         import PIL  # noqa: F401
-        jobs.append(t_sprites)
+        local.append(t_sprites)
     except ImportError:
         print('⚠️  sem Pillow (pip install pillow): teste de sprites pulado', flush=True)
+    jobs = [j for pair in zip_longest(duo, local) for j in pair if j]  # intercalados: os online (mais longos) começam cedo
+    only = sys.argv[1:]  # ex.: python3 tools/test.py bridge → só os testes com "bridge" no nome (antes de publicar, rodar todos)
+    if only: jobs = [j for j in jobs if any(o in j.__name__ for o in only)]
+    # No máximo ~6 Chromes juntos (4 testes, até 2 deles online): com mais, o jogo fica lento e a partida online
+    # não termina no prazo (aconteceu com 4 online juntos).
+    two = threading.Semaphore(2)
+    def go(j):
+        if j in (t_offline, t_sprites): return j()
+        if j not in duo: return j(base)
+        with two: return j(base)
     try:
-        with ThreadPoolExecutor(4) as ex:  # no máximo ~6 Chromes juntos (os testes online abrem 2): mais que isso, a máquina engasga
-            for f in [ex.submit(j) for j in jobs]: f.result()
+        with ThreadPoolExecutor(4) as ex:
+            for f in [ex.submit(go, j) for j in jobs]: f.result()
     finally:
         srv.kill()
     bad = [r for r in results if not r[1]]

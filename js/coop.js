@@ -1,7 +1,8 @@
 // Modo Conexão (cooperativo): as duas contra o jogo. Ninguém marca ponto contra a outra:
 // a bola que cai zera a sequência e sai de novo, com quem deixou cair sacando.
 // Desafios: 'rally' = "Não deixa cair!" · 'letters' = "Cartas que atravessam a distância" ·
-// 'sintonia' = "Nossa Sintonia" (níveis: os objetos da mesa enchem a barra ou cumprem as missões).
+// 'sintonia' = "Nossa Sintonia" (níveis: os objetos da mesa enchem a barra ou cumprem as missões) ·
+// 'bridge' = "Distância não separa" (cada rebatida constrói a ponte entre as duas cidades, contra o tempo).
 import { CONFIG } from './config.js';
 import { stepBall, stepPaddle, launchBall, placeServe, restartFlight, clamp } from './physics.js';
 
@@ -19,9 +20,11 @@ export const radiusOf = (lv, k) => (!lv ? COOP.letters.radius : typeof lv.radius
 export function createCoop(kind, level = 1) {
   const c = { kind, level, tune: COOP[kind].ball, streak: 0, hearts: 0, score: 0, goal: 0, objs: [], wait: [], last: 0,
     letters: 0, missions: null, mi: 0, mp: { k: 0, a: 0, b: 0, w: -1 }, time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false };
+  const half = DEBUG ? 0.5 : 1; // ?debug=1: metade, pros testes
   if (kind === 'letters') c.objs.push(newObj(c, 'letter'));
+  if (kind === 'bridge') { c.goal = Math.round(COOP.bridge.goal * half); c.time = COOP.bridge.time; }
   if (kind === 'sintonia') {
-    const lv = levelOf(c), half = DEBUG ? 0.5 : 1; // ?debug=1: metade, pros testes
+    const lv = levelOf(c);
     c.tune = lv.ball;
     c.time = lv.time || 0;
     if (lv.missions) c.missions = lv.missions.map((ms) => ({ ...ms, n: Math.max(1, Math.ceil(ms.n * half)) }));
@@ -182,6 +185,13 @@ export function updateCoop(m, dt) {
       if (e.type !== 'hit') continue;
       e.rally = c.streak = ++m.rally;
       c.last = e.side;
+      if (c.kind === 'bridge') { // a ponte cresce a cada rebatida, mais rápido com sequência maior
+        const before = Math.floor(progressOf(c) * cfg.planks);
+        c.score = Math.min(c.goal, c.score + cfg.perHit * Math.min(cfg.maxMult, 1 + c.streak * cfg.streakBonus));
+        if (Math.floor(progressOf(c) * cfg.planks) > before) m.events.push({ type: 'plank', x: T.x + T.w / 2, y: NET_Y });
+        if (c.score >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'built' }); return; }
+        continue;
+      }
       if (c.kind !== 'rally') continue;
       if (c.streak % cfg.heartEvery === 0) { c.hearts++; m.events.push({ type: 'heart', n: 1, ...spot(c) }); }
       if (c.streak % cfg.bonusEvery === 0) { c.hearts += cfg.bonusHearts; m.events.push({ type: 'bonus', n: cfg.bonusHearts }); }

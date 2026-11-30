@@ -85,6 +85,8 @@ h2 { margin: 0; font-size: 36px; text-shadow: 3px 3px 0 #000; }
 #btn-coop { background: linear-gradient(#ff8fc7, #e0307f); box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, .3), 0 0 18px rgba(255, 79, 139, .45); }
 .coop-pick { background: linear-gradient(#c77dff, #7b2cbf); }
 .coop-pick small { display: block; margin-top: 2px; }
+.coop-pick[data-coop="bridge"] { background: linear-gradient(#5b6fd6, #2b2f8f); }
+.coop-pick:disabled { opacity: .6; filter: saturate(.5); }
 #coop-where .chip { background: linear-gradient(#ff9ec4, #c2185b); font-size: 20px; }
 .label.sub { max-width: min(300px, 84vw); margin-bottom: 6px; }
 #host-mode { color: var(--accent); font-size: 22px; }

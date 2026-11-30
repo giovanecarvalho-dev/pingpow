@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { clamp } from './physics.js';
 import * as fx from './fx.js';
 import * as spr from './sprites.js';
-import { levelOf, radiusOf } from './coop.js';
+import { levelOf, radiusOf, progressOf } from './coop.js';
 
 const { WORLD: { w: W, h: H }, TABLE: T, COLORS: C, PADDLE, BALL, PLAYERS, RULES, SPRITES } = CONFIG;
 const buf = document.createElement('canvas');
@@ -49,6 +49,14 @@ export function resize() {
 // Os sprites terminaram de carregar: redesenha o cenário (pode ter o arena_bg).
 export function refreshBackground() { drawBackground(bg.getContext('2d')); }
 
+// Visual de cada desafio: null = mesa normal · 'bridge' = duas cidades à noite com um rio no meio.
+let theme = null;
+export function setTheme(t) {
+  if (t === theme) return;
+  theme = t;
+  drawBackground(bg.getContext('2d'));
+}
+
 // Coordenadas da tela (CSS px) -> coordenadas lógicas, limitadas ao mundo.
 export function toLogical(cx, cy) {
   return { x: clamp((cx - view.ox) / view.scale, 0, W), y: clamp((cy - view.oy) / view.scale, 0, H) };
@@ -79,7 +87,90 @@ function edgeColors(img) {
   });
 }
 
+// ---------- "Distância não separa" ----------
+const RIVER = 20; // metade da altura do rio (a distância) no meio da mesa
+const NY = T.y + T.h / 2, CX = T.x + T.w / 2;
+
+// Prédios com janelas acesas. base: borda da tela (0 = topo, H = pé) · dir: +1 cresce pra baixo, -1 pra cima.
+function skyline(b, rnd, base, dir, color, light) {
+  for (let x = 0; x < W;) {
+    const w = 14 + Math.floor(rnd() * 18), h = 18 + Math.floor(rnd() * 44);
+    b.fillStyle = color;
+    b.fillRect(x, dir > 0 ? base : base - h, w - 2, h);
+    b.fillStyle = light;
+    for (let wy = 4; wy < h - 3; wy += 6) {
+      for (let wx = 3; wx < w - 5; wx += 5) if (rnd() < 0.45) b.fillRect(x + wx, dir > 0 ? base + wy : base - wy - 2, 2, 2);
+    }
+    x += w;
+  }
+}
+
+// Cada uma na sua cidade (a de cima de cabeça pra baixo: com o celular na mesa, cada uma vê a sua de pé),
+// a mesa de duas cores e o rio no meio, onde a ponte vai ser construída.
+function drawCities(b) {
+  const sky = b.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#120c33'); sky.addColorStop(0.5, '#3a1d5c'); sky.addColorStop(1, '#120c33');
+  b.fillStyle = sky;
+  b.fillRect(0, 0, W, H);
+  barTop = barBottom = '#120c33';
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  b.fillStyle = '#fff';
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(rnd() * W), y = Math.floor(rnd() * H);
+    if (y > T.y - 6 && y < T.y + T.h + 6 && x > T.x - 6 && x < T.x + T.w + 6) continue;
+    b.globalAlpha = 0.3 + rnd() * 0.6;
+    b.fillRect(x, y, 1, 1);
+  }
+  b.globalAlpha = 1;
+  const top = spr.anim('city_top'), bottom = spr.anim('city_bottom');
+  if (top) b.drawImage(top.img, 0, 0); else skyline(b, rnd, 0, 1, '#2b1a4f', '#ffb3d9');
+  if (bottom) b.drawImage(bottom.img, 0, H / 2); else skyline(b, rnd, H, -1, '#2b1a4f', '#ffd23f');
+  b.fillStyle = 'rgba(0,0,0,.35)';
+  b.fillRect(T.x + 6, T.y + 8, T.w, T.h);
+  b.fillStyle = '#7b4bb3';
+  b.fillRect(T.x, T.y, T.w, T.h / 2);
+  b.fillStyle = C.table;
+  b.fillRect(T.x, NY, T.w, T.h / 2);
+  b.fillStyle = C.tableDark;
+  b.fillRect(T.x, T.y + T.h, T.w, 5);
+  b.fillStyle = C.line;
+  b.fillRect(T.x, T.y, T.w, 2); b.fillRect(T.x, T.y + T.h - 2, T.w, 2);
+  b.fillRect(T.x, T.y, 2, T.h); b.fillRect(T.x + T.w - 2, T.y, 2, T.h);
+  b.fillStyle = '#23407e'; // o rio
+  b.fillRect(T.x, NY - RIVER, T.w, RIVER * 2);
+  b.fillStyle = '#4f7fd6';
+  for (let y = NY - RIVER + 3; y < NY + RIVER - 2; y += 5) {
+    for (let x = T.x + ((y * 7) % 11); x < T.x + T.w - 4; x += 14) b.fillRect(x, y, 4, 1);
+  }
+  b.fillStyle = 'rgba(255,255,255,.55)'; // margens
+  b.fillRect(T.x, NY - RIVER - 1, T.w, 1);
+  b.fillRect(T.x, NY + RIVER, T.w, 1);
+}
+
+// Tábuas da ponte: saem das duas margens, alternadas, e se encontram no meio; coraçõezinhos nos postes.
+function drawBridge(c) {
+  const n = CONFIG.COOP.bridge.planks, k = progressOf(c) * n, ph = (RIVER * 2) / n;
+  for (let i = 0; i < Math.ceil(k); i++) {
+    const j = i >> 1, y = Math.round(i % 2 === 0 ? NY + RIVER - (j + 1) * ph : NY - RIVER + j * ph);
+    g.globalAlpha = i + 1 > k ? 0.45 : 1; // a tábua que ainda está sendo feita
+    g.fillStyle = '#7a4a2a';
+    g.fillRect(CX - 14, y, 28, Math.ceil(ph));
+    g.fillStyle = '#c98a55';
+    g.fillRect(CX - 13, y, 26, Math.ceil(ph) - 1);
+    g.fillStyle = '#ff9ec4';
+    g.fillRect(CX - 16, y, 2, Math.ceil(ph));
+    g.fillRect(CX + 14, y, 2, Math.ceil(ph));
+    if (j % 2 === 0) { drawHeart(CX - 19, y + 2, 1); drawHeart(CX + 19, y + 2, 1); }
+  }
+  g.globalAlpha = 1;
+}
+
+let meetT = 0, meetOf = null;
+const ease = (k) => k * k * (3 - 2 * k);
+
 function drawBackground(b) {
+  if (theme === 'bridge') { drawCities(b); return; }
   b.fillStyle = C.floor;
   b.fillRect(0, 0, W, H);
   const arena = spr.anim('arena_bg');
@@ -131,7 +222,7 @@ function drawBackground(b) {
 // Com sprite: {key}_{back|front}_{idle|run|swing} e {key}_win. Animação que faltar cai na idle; sem idle, desenho por código.
 function drawCharSprite(p, key, mood) {
   const view = p.side === 0 ? 'back' : 'front';
-  const state = mood === 'win' ? 'win' : mood !== 'play' ? 'idle' : p.swing > 0 ? 'swing' : Math.abs(p.vx) > 30 ? 'run' : 'idle';
+  const state = mood === 'win' ? 'win' : mood === 'walk' ? 'walk' : mood !== 'play' ? 'idle' : p.swing > 0 ? 'swing' : Math.abs(p.vx) > 30 ? 'run' : 'idle';
   const wanted = state === 'win' ? spr.anim(key + '_win') : spr.anim(`${key}_${view}_${state}`);
   const a = wanted || spr.anim(`${key}_${view}_idle`);
   if (!a) return false;
@@ -151,18 +242,18 @@ function drawCharSprite(p, key, mood) {
   return true;
 }
 
-// mood: 'play' | 'happy' | 'win' | 'sad'
+// mood: 'play' | 'happy' | 'win' | 'sad' | 'walk' (indo pro meio da ponte)
 function drawCharacter(p, key, mood) {
   if (drawCharSprite(p, key, mood)) return;
   const P = PLAYERS[key];
   const back = p.side === 0; // P1 (embaixo) aparece de costas; P2 (em cima), de frente
   const dir = back ? 1 : -1; // pra onde fica "atrás" da raquete
-  const run = mood === 'play' && Math.abs(p.vx) > 30;
+  const run = (mood === 'play' && Math.abs(p.vx) > 30) || mood === 'walk';
   const baseY = Math.round(p.y + dir * 21);
   let x = Math.round(p.x), y = baseY;
   if (mood === 'win') y -= Math.round(Math.abs(Math.sin(time * 7 + p.side)) * 9);
   else if (mood === 'happy') y -= Math.round(Math.abs(Math.sin(time * 10)) * 5);
-  else if (mood === 'play') y += Math.round(Math.sin(time * (run ? 18 : 3) + p.side * 2) * (run ? 1 : 0.6));
+  else if (mood === 'play' || mood === 'walk') y += Math.round(Math.sin(time * (run ? 18 : 3) + p.side * 2) * (run ? 1 : 0.6));
   else y += 1;
   if (p.frozen > 0) x += Math.round(Math.sin(time * 60)); // tremendo de frio
   const lean = run ? clamp(Math.round(p.vx / 170), -2, 2) : 0;
@@ -444,7 +535,7 @@ function drawHitboxes(m) {
 }
 
 function moodOf(m, s) {
-  if (m.phase === 'over') return m.winner === s ? 'win' : 'sad';
+  if (m.phase === 'over') return m.coop ? (m.coop.won ? 'win' : 'sad') : m.winner === s ? 'win' : 'sad';
   if (m.phase === 'point') return m.lastScorer === s ? 'happy' : 'sad';
   return 'play';
 }
@@ -457,13 +548,29 @@ export function draw(m, dt, over = false) {
   if (tableHearts.length) drawTableHearts(dt);
   if (m && m.coop && m.coop.blocks.length) drawBlocks(m.coop.blocks);
   if (m && m.coop && m.coop.objs.length) drawObjs(m, dt);
+  if (m && theme === 'bridge' && m.coop) drawBridge(m.coop);
   if (m) {
-    const [p1, p2] = m.paddles;
-    drawCharacter(p2, m.keys[1], moodOf(m, 1));
-    drawPaddle(p2, m.keys[1]);
+    let [p1, p2] = m.paddles, m1 = moodOf(m, 0), m2 = moodOf(m, 1);
+    // Ponte pronta: as duas andam até o meio e se encontram (sem raquetes).
+    const meet = theme === 'bridge' && m.coop && m.coop.won;
+    if (meet) {
+      if (meetOf !== m) { meetOf = m; meetT = 0; }
+      meetT += dt;
+      const k = ease(clamp(meetT / CONFIG.COOP.bridge.meetSecs, 0, 1));
+      p1 = { ...p1, x: p1.x + (CX - 7 - p1.x) * k, y: p1.y + (NY - 8 - p1.y) * k, vx: 0, swing: 0, frozen: 0 };
+      p2 = { ...p2, x: p2.x + (CX + 7 - p2.x) * k, y: p2.y + (NY + 8 - p2.y) * k, vx: 0, swing: 0, frozen: 0 };
+      if (k < 1) m1 = m2 = 'walk';
+    }
+    drawCharacter(p2, m.keys[1], m2);
+    if (!meet) drawPaddle(p2, m.keys[1]);
     drawBall(m);
-    drawCharacter(p1, m.keys[0], moodOf(m, 0));
-    drawPaddle(p1, m.keys[0]);
+    drawCharacter(p1, m.keys[0], m1);
+    if (!meet) drawPaddle(p1, m.keys[0]);
+    if (meet && meetT > CONFIG.COOP.bridge.meetSecs) {
+      const hug = spr.anim('hug'), y = NY - 40 + Math.round(Math.sin(time * 3) * 2);
+      if (hug) spr.drawAnim(g, hug, 0, CX, NY - 2);
+      else drawHeart(CX, y, meetT < CONFIG.COOP.bridge.meetSecs + 0.15 ? 4 : 3);
+    }
     if (CONFIG.DEBUG) drawHitboxes(m);
   }
   fx.draw(g, !dimA);

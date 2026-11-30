@@ -73,4 +73,13 @@ for n, c in (('flower', (255, 79, 139)), ('star', (255, 210, 63)), ('plane', (20
     im.save(f'{D}/{n}.png')
 im = Image.new('RGBA', (8, 8)); d = ImageDraw.Draw(im)
 d.rectangle([1, 3, 6, 7], fill=(255, 210, 63), outline=(59, 29, 46)); im.save(f'{D}/lock.png')
-print('28 sprites provisórios em', D)
+for n, c in (('city_top', (43, 26, 79)), ('city_bottom', (60, 30, 90))):
+    im = Image.new('RGBA', (270, 240)); d = ImageDraw.Draw(im)
+    for x in range(0, 270, 30): d.rectangle([x, 200 if n == 'city_bottom' else 0, x + 24, 239 if n == 'city_bottom' else 40], fill=c)
+    im.save(f'{D}/{n}.png')
+im = Image.new('RGBA', (64, 64)); d = ImageDraw.Draw(im)
+d.ellipse([8, 8, 56, 56], fill=(255, 79, 139)); d.text((20, 26), 'HUG', fill='white'); im.save(f'{D}/hug.png')
+for k in 'ab':
+    for view in ('back', 'front'):
+        strip(f'{k}_{view}_walk', k, view, 'run')
+print('35 sprites provisórios em', D)

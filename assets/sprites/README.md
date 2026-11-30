@@ -59,7 +59,6 @@ Na ordem em que os desafios vão ficando prontos. Tudo tem substituto desenhado 
 | Nossa Sintonia | `lock.png` | 8×8 | GPT | cadeado do objeto que ainda não abriu |
 | Níveis 3 a 5 | `obstacle.png` | 24×24 | GPT | obstáculo na mesa (ex.: vasinho de flor ou caixa de presente) |
 | Distância não separa | `city_top.png`, `city_bottom.png` | 270×240 | GPT | a cidade de cada uma: a de cima e a de baixo da tela |
-| Distância não separa | `bridge.png`, `barrier.png` | 16×16 | GPT | tile da ponte e tile da barreira do meio (rio, nuvens…), que se repetem |
 | Distância não separa | `a_back_walk.png`, `b_back_walk.png` | 128×32 | PixelLab | de costas, andando pra frente (a de baixo indo pro meio) |
 | Distância não separa | `a_front_walk.png`, `b_front_walk.png` | 128×32 | PixelLab | de frente, andando (a de cima indo pro meio) |
 | Distância não separa | `hug.png` | 64×64 | GPT | as duas se abraçando, no encontro do final (use os retratos como referência) |

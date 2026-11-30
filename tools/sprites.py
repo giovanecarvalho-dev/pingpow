@@ -8,7 +8,7 @@ import json, os, struct, sys
 ROOT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(ROOT, 'assets', 'sprites')
 OUT = os.path.join(ROOT, 'assets', 'sprites.json')
-FPS = {'idle': 5, 'run': 10, 'swing': 0, 'win': 8}  # swing acompanha a raquete (fps não é usado)
+FPS = {'idle': 5, 'run': 10, 'swing': 0, 'win': 8, 'walk': 8}  # swing acompanha a raquete (fps não é usado)
 # Lista enxuta (10): parada e rebatida nas duas vistas + retrato. O resto é opcional.
 ESSENTIAL = {f'{k}_{v}_{st}' for k in 'ab' for v in ('back', 'front') for st in ('idle', 'swing')} | {'a_portrait', 'b_portrait'}
 
@@ -29,6 +29,12 @@ def expected():
     for n in ('envelope', 'flower', 'star', 'plane', 'obstacle'):  # objetos da mesa: 24×24
         e[n] = {'size': (24, 24), 'anchor': 'center'}
     e['lock'] = {'size': (8, 8), 'anchor': 'center'}
+    # "Distância não separa": as cidades (metade de cima e de baixo da tela), o abraço e as duas andando
+    e['city_top'] = e['city_bottom'] = {'size': (270, 240), 'anchor': 'topleft'}
+    e['hug'] = {'size': (64, 64), 'anchor': 'center'}
+    for k in ('a', 'b'):
+        for v in ('back', 'front'):
+            e[f'{k}_{v}_walk'] = {'frame': 32, 'frames': 4, 'fps': FPS['walk']}
     return e
 
 
