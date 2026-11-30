@@ -31,8 +31,9 @@ export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.bes
 
 function coopInfo() {
   for (const b of document.querySelectorAll('[data-coop]')) {
-    const st = loadCoopStats(b.dataset.coop);
-    b.querySelector('small').textContent = TEXTS.coopInfo[b.dataset.coop].replace('{n}', st.best).replace('{h}', st.hearts);
+    const kind = b.dataset.coop, st = loadCoopStats(kind);
+    b.querySelector('small').textContent = TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.max(1, st.best) : st.best)
+      .replace('{t}', COOP.sintonia.levels.length).replace('{h}', st.hearts);
   }
   $('btn-cards').textContent = TEXTS.myCards.replace('{n}', loadCards().length);
 }
@@ -213,25 +214,51 @@ export function initUI(h) {
 }
 
 // Menu Conexão: escolhe o desafio e onde jogar (neste celular ou criando uma sala online).
+// Níveis da "Nossa Sintonia": os liberados dá pra escolher; os outros aparecem com cadeado.
+function fillLevels() {
+  const open = Math.max(1, loadCoopStats('sintonia').best);
+  $('coop-levels').replaceChildren(...COOP.sintonia.levels.map((lv, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip lvl';
+    b.dataset.lvl = i + 1;
+    b.disabled = i + 1 > open;
+    b.textContent = TEXTS.levelItem.replace('{n}', i + 1).replace('{nome}', lv.name) + (b.disabled ? ' 🔒' : i + 1 < open ? ' ✓' : '');
+    return b;
+  }));
+}
+
 function initCoop(h) {
-  const where = $('coop-where');
+  const where = $('coop-where'), levels = $('coop-levels');
+  let lvl = 1;
   $('btn-coop').onclick = () => { coopInfo(); show('coop'); };
   document.querySelectorAll('[data-coop]').forEach((b) => {
     b.querySelector('.nm').textContent = TEXTS.coopNames[b.dataset.coop];
     b.onclick = () => {
-      const again = coopKind === b.dataset.coop && !where.hidden;
-      coopKind = b.dataset.coop;
-      b.after(where);
-      where.hidden = again;
+      const kind = b.dataset.coop, open = kind === 'sintonia' ? !levels.hidden : !where.hidden;
+      const again = coopKind === kind && open;
+      coopKind = kind; lvl = 1;
+      where.hidden = levels.hidden = true;
+      if (again) return;
+      if (kind === 'sintonia') { fillLevels(); b.after(levels); levels.hidden = false; } // escolhe o nível antes
+      else { b.after(where); where.hidden = false; }
     };
   });
-  $('btn-coop-here').onclick = () => h.coop(coopKind);
+  levels.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-lvl]');
+    if (!c || c.disabled) return;
+    lvl = +c.dataset.lvl;
+    levels.querySelectorAll('.lvl').forEach((x) => x.classList.toggle('on', x === c));
+    levels.after(where);
+    where.hidden = false;
+  });
+  $('btn-coop-here').onclick = () => h.coop(coopKind, lvl);
   $('btn-coop-host').onclick = () => {
-    $('host-mode').textContent = TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind]);
+    const lv = coopKind === 'sintonia' ? ' · ' + TEXTS.levelItem.replace('{n}', lvl).replace('{nome}', COOP.sintonia.levels[lvl - 1].name) : '';
+    $('host-mode').textContent = TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind] + lv);
     $('host-mode').hidden = false;
     hostBack = 'coop';
     show('host');
-    h.onlineHost(coopKind);
+    h.onlineHost(coopKind, lvl);
   };
   $('btn-coop-back').onclick = () => show('menu');
 }
@@ -333,6 +360,7 @@ export function show(name) {
   for (const [k, el] of Object.entries(screens)) el.hidden = k !== name;
   $('cpu-levels').hidden = true;
   $('coop-where').hidden = true;
+  $('coop-levels').hidden = true;
 }
 
 export function setHud(m, visible) {
@@ -341,6 +369,7 @@ export function setHud(m, visible) {
   if (!m) return;
   hud.classList.toggle('local', m.mode === 'local');
   hud.classList.toggle('coop', !!m.coop);
+  hud.classList.toggle('sintonia', !!m.coop && m.coop.kind === 'sintonia');
   $('net-ping').hidden = m.mode !== 'online';
   for (const s of [0, 1]) {
     const key = m.keys[s];
@@ -354,13 +383,18 @@ export function setHud(m, visible) {
 // co: { best, hearts } do Modo Conexão (o placar é a sequência das duas juntas).
 export function updateHud(m, pw, cpu = [false, false], co = null) {
   if (m.coop) {
-    const letters = m.coop.kind === 'letters', h = co ? co.hearts : 0;
-    const n = String(letters ? m.coop.score : m.rally);
-    const info = letters ? TEXTS.lettersHud.replace('{h}', h) : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
+    const c = m.coop, h = co ? co.hearts : 0;
+    const n = String(c.kind === 'letters' ? c.score : m.rally);
+    const info = c.kind === 'letters' ? TEXTS.lettersHud.replace('{h}', h)
+      : c.kind === 'sintonia' ? TEXTS.levelHud.replace('{n}', c.level).replace('{h}', h)
+        : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
+    const wd = c.goal ? Math.round(Math.min(1, c.score / c.goal) * 100) + '%' : '0%'; // barra de sintonia
     for (const s of [0, 1]) {
-      const sc = $('score-' + s), nm = $('name-' + s);
+      const sc = $('score-' + s), nm = $('name-' + s), bi = $('bar-' + s);
       if (sc.textContent !== n) sc.textContent = n;
       if (nm.textContent !== info) nm.textContent = info;
+      if (bi.style.width !== wd) bi.style.width = wd;
+      bi.parentElement.classList.toggle('full', wd === '100%');
       $('power-' + s).hidden = true;
     }
     return;
@@ -408,11 +442,27 @@ export function showOver(m, name) {
   $('over-score').textContent = `${m.score[0]} × ${m.score[1]}`;
   const box = $('over-portrait');
   box.textContent = '';
+  box.parentElement.classList.remove('duo');
   box.style.setProperty('--pc', PLAYERS[key].color);
   box.appendChild(portrait(key));
   $('over-note').textContent = '';
   $('btn-rematch').disabled = false;
   $('btn-rematch').textContent = TEXTS.rematch;
+  show('over');
+}
+
+// Fim de nível do Modo Conexão: as duas juntas no retrato.
+export function showCoopOver(m, title, sub, next) {
+  $('over-msg').textContent = title;
+  $('over-score').textContent = sub;
+  const box = $('over-portrait');
+  box.textContent = '';
+  box.parentElement.classList.add('duo');
+  box.style.setProperty('--pc', '#ff9ec4');
+  box.append(portrait(m.keys[0]), portrait(m.keys[1]));
+  $('over-note').textContent = '';
+  $('btn-rematch').disabled = false;
+  $('btn-rematch').textContent = next;
   show('over');
 }
 

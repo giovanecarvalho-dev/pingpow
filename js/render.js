@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { clamp } from './physics.js';
 import * as fx from './fx.js';
 import * as spr from './sprites.js';
+import { levelOf } from './coop.js';
 
 const { WORLD: { w: W, h: H }, TABLE: T, COLORS: C, PADDLE, BALL, PLAYERS, RULES, SPRITES } = CONFIG;
 const buf = document.createElement('canvas');
@@ -354,23 +355,47 @@ function pixelArt(rows, colors) {
 }
 const heartImg = pixelArt(['.OO...OO.', 'OHFO.OFFO', 'OFFFOFFFO', 'OFFFFFFFO', '.OFFFFFO.', '..OFFFO..', '...OFO...', '....O....'],
   { O: '#6b1638', F: '#ff4f8b', H: '#ffc2d6' });
-// Objetos da mesa (12×9, desenhados em 2×) e o PNG que substitui cada um.
+// Objetos da mesa (desenhados em 2×) e o PNG que substitui cada um.
 const OBJ_ART = {
+  heart: heartImg,
   letter: pixelArt(['OOOOOOOOOOOO', 'OPWWWWWWWWPO', 'OWPWWWWWWPWO', 'OWWPWWWWPWWO', 'OWWWPRRPWWWO', 'OWWWWRRWWWWO',
     'OWWWWWWWWWWO', 'OWWWWWWWWWWO', 'OOOOOOOOOOOO'], { O: '#5a1840', W: '#fff6ea', P: '#ff9ec4', R: '#ff3d6e' }),
+  flower: pixelArt(['..O.O.O..', '.OPOPOPO.', '.OPPPPPO.', '.OPLPPPO.', '.OPPPPPO.', '..OPPPO..', '...OOO...',
+    '....G....', '.GG.G.GG.', '..GGGGG..', '....G....', '....G....'], { O: '#7a1240', P: '#ff4f8b', L: '#ffc2d6', G: '#3fae5a' }),
+  star: pixelArt(['.....O.....', '....OYO....', '....OYO....', 'OOOOYWYOOOO', '.OYYYYYYYO.', '..OYYYYYO..',
+    '..OYYOYYO..', '.OYYO.OYYO.', '.OYO...OYO.', '.OO.....OO.'], { O: '#8a5a00', Y: '#ffd23f', W: '#fff6c2' }),
+  plane: pixelArt(['..........OO', '........OOWO', '......OOWWO.', '....OOWWWWO.', '..OOWWWWWO..', 'OOWWWWWWO...',
+    '..OOBBWWO...', '....OBBO....', '.....OO.....'], { O: '#3a2b6b', W: '#ffffff', B: '#c8d4ff' }),
 };
-const OBJ_SPRITE = { letter: 'envelope' };
+const OBJ_SPRITE = { heart: 'heart', letter: 'envelope', flower: 'flower', star: 'star', plane: 'plane' };
+const lockImg = pixelArt(['.OOO.', '.O.O.', 'OOOOO', 'OYYYO', 'OYOYO', 'OOOOO'], { O: '#3b1d2e', Y: '#ffd23f' });
 
-// Objetos do Modo Conexão na mesa, balançando, com sombra e brilhinhos.
-function drawObjs(objs, dt) {
-  for (const o of objs) {
-    const y = Math.round(o.y + Math.sin(time * 2.5 + o.x) * 1.5);
+// Anel pontilhado do tamanho da área em que a bola pega o objeto.
+function zone(x, y, r, color) {
+  g.fillStyle = color;
+  const n = Math.round(r * 2.2);
+  for (let i = 0; i < n; i += 2) {
+    const a = (i / n) * Math.PI * 2 + time * 0.8;
+    g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 1, 1);
+  }
+}
+
+// Objetos do Modo Conexão na mesa: balançam, têm sombra e brilhinhos; travados ficam apagados com cadeado.
+function drawObjs(m, dt) {
+  const c = m.coop, lv = levelOf(c), r = lv ? lv.radius : CONFIG.COOP.letters.radius;
+  for (const o of c.objs) {
+    const locked = m.rally < o.n || m.phase !== 'rally' && o.n > 0;
+    const y = Math.round(o.y + Math.sin(time * 2.5 + o.x) * 1.5), x = Math.round(o.x);
     g.fillStyle = C.shadow;
-    g.fillRect(Math.round(o.x) - 9, Math.round(o.y) + 9, 18, 3);
+    g.fillRect(x - 9, Math.round(o.y) + 9, 18, 3);
+    if (!locked) zone(x, Math.round(o.y), r, 'rgba(255,255,255,.55)');
+    g.globalAlpha = locked ? 0.45 : 1;
     const a = spr.anim(OBJ_SPRITE[o.k]), art = OBJ_ART[o.k];
-    if (a) spr.drawAnim(g, a, 0, o.x, y);
-    else if (art) g.drawImage(art, Math.round(o.x - art.width), y - art.height, art.width * 2, art.height * 2);
-    if (Math.random() < dt * 4) fx.burst(o.x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 20, 1, ['#fff', '#ffd23f'], { speed: [2, 10], life: [0.3, 0.6] });
+    if (a) spr.drawAnim(g, a, 0, x, y);
+    else if (art) g.drawImage(art, x - art.width, y - art.height, art.width * 2, art.height * 2);
+    g.globalAlpha = 1;
+    if (locked) { const l = spr.anim('lock'); if (l) spr.drawAnim(g, l, 0, x + 10, y - 7); else g.drawImage(lockImg, x + 5, y - 13, 10, 12); }
+    else if (Math.random() < dt * 4) fx.burst(x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 20, 1, ['#fff', '#ffd23f'], { speed: [2, 10], life: [0.3, 0.6] });
   }
 }
 const tableHearts = []; // corações que aparecem na mesa durante a sequência ("Não deixa cair!")
@@ -416,7 +441,7 @@ export function draw(m, dt, over = false) {
   dimA = over ? Math.min(1, dimA + dt / CONFIG.FX.overFade) : 0;
   g.drawImage(bg, 0, 0);
   if (tableHearts.length) drawTableHearts(dt);
-  if (m && m.coop && m.coop.objs.length) drawObjs(m.coop.objs, dt);
+  if (m && m.coop && m.coop.objs.length) drawObjs(m, dt);
   if (m) {
     const [p1, p2] = m.paddles;
     drawCharacter(p2, m.keys[1], moodOf(m, 1));

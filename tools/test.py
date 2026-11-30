@@ -129,6 +129,50 @@ def t_letters(base):
     record('Conexão: cartas (escrever, abrir envelope, carta e continuar)', t0, ok, text)
 
 
+# Nossa Sintonia: nível 2 travado, completa o nível 1 (2 CPUs mirando nos objetos), vai pro 2 e ele fica liberado.
+LVL2 = "document.querySelector('[data-lvl=\"2\"]')"
+def t_sintonia(base):
+    t0 = time.time()
+    ok, text = browser('sintonia', base + '/?debug=1&bot=easy&online=1', BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="sintonia"]'], ['wait', 0.4],
+        ['expect', LVL2 + '.disabled', 'nível 2 travado'],
+        ['tapsel', '[data-lvl="1"]'], ['wait', 0.3], ['tapsel', '#btn-coop-here'], ['wait', 0.5],
+        ['expect', 'document.getElementById("hud").classList.contains("sintonia")', 'HUD com a barra de sintonia'],
+        ['until', vis('screen-over'), 150],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("Nível completo")', 'nível completo'],
+        ['expect', 'document.querySelectorAll("#over-portrait canvas").length === 2', 'as duas no retrato'],
+        ['until', COOP + '.level === 2 && ' + COOP + '.state === "PLAYING"', 15],  # a CPU tocou em Próximo nível
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 0.6],
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="sintonia"]'], ['wait', 0.4],
+        ['expect', '!' + LVL2 + '.disabled', 'nível 2 liberado']])
+    record('Conexão: Nossa Sintonia (objetos, barra, nível completo e próximo)', t0, ok, text)
+
+
+# Nossa Sintonia online: o nível vai junto na sala; as duas completam e passam pro próximo (as duas confirmam).
+def t_sintonia_online(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-sintonia.txt')
+    host = BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="sintonia"]'], ['wait', 0.4],
+        ['tapsel', '[data-lvl="1"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45], ['until', vis('screen-over'), 150],
+        ['until', COOP + '.level === 2 && ' + COOP + '.state === "PLAYING"', 20]]
+    guest = BOOT + [
+        ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45],
+        ['expect', 'document.getElementById("hud").classList.contains("sintonia")', 'convidada na Sintonia'],
+        ['until', vis('screen-over'), 150],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("Nível completo")', 'nível completo na convidada'],
+        ['until', COOP + '.level === 2 && ' + COOP + '.state === "PLAYING"', 20]]
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'sintonia-host', base + '/?debug=1&bot=easy&online=1', host)
+        fg = ex.submit(browser, 'sintonia-guest', base + '/?debug=1&bot=easy&online=1', guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('Conexão online: Nossa Sintonia (nível completo nas duas e próximo nível)', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
 # Conexão online ("Cartas"): quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar.
 # As cartas dela entram no sorteio, a carta aparece nas duas e o Continuar de uma fecha nas duas.
 def t_coop_online(base):
@@ -214,12 +258,12 @@ def t_sprites():
     proj = copy_project('proj-sprites')
     code, text = run([PY, 'tools/fake_sprites.py', os.path.join(proj, 'assets', 'sprites')])
     code2, text2 = run([PY, 'tools/sprites.py', proj])
-    if code or code2 or '23 de 23' not in text2:
+    if code or code2 or '27 de 27' not in text2:
         record('sprites (provisórios)', t0, False, text + text2); return
     port = free_port(); srv = serve(proj, port)
     try:
         time.sleep(0.5)
-        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait', 'heart', 'envelope'])
+        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait', 'heart', 'envelope', 'star', 'lock'])
         ok, text = browser('sprites', f'http://127.0.0.1:{port}/?debug=1&bot=easy', [
             ['wait', 3],
             ['expect', f'import("./js/sprites.js").then(s => {names}.every(n => s.anim(n)))', 'sprites carregados'],
@@ -250,7 +294,7 @@ def t_offline():
                        '.then(a => a.every(Boolean))', 'som offline'],
             ['sh', rel('9.9.9') + ' && ' + start], ['wait', 0.7], ['reload'],  # versão nova no servidor
             ['until', label('9.9.9'), 60],                                 # na abertura, aplica sozinha
-            ['wait', 1], ['tap', 195, 400], ['until', vis('screen-menu'), 10],
+            ['wait', 1], ['tapuntil', 195, 400, vis('screen-menu'), 12],
             ['sh', rel('9.9.10')],
             ['eval', 'navigator.serviceWorker.getRegistration().then(r => r.update()).then(() => 1)'],
             ['until', vis('update'), 60],                                  # no menu, mostra o aviso
@@ -275,8 +319,8 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base)]
-    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base)]
+    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base), lambda: t_sintonia(base)]
+    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base), lambda: t_sintonia_online(base)]
     else: print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:
         import PIL  # noqa: F401

@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { initInput, applyInput, setSingleSide, resetInput } from './input.js';
 import { createMatch, updateMatch, isWin } from './match.js';
+import { levelOf } from './coop.js';
 import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts } from './render.js';
 import { loadSprites } from './sprites.js';
 import { PADDLE_Y, stepPaddle } from './physics.js';
@@ -37,14 +38,14 @@ let stepTs = 0;               // hora (host) do passo de física atual, pros eve
 let remoteIn = null;          // último input da convidada (host)
 let votes = [false, false];   // revanche: [eu, a outra]
 let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
-let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei (null = competitivo)
+let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei ({ kind, lvl }; null = competitivo)
 let coopStats = null; // { best, hearts } do desafio atual, guardados no celular
 let cardPool = [], cardBag = []; // cartas ({ t: texto, w: quem escreveu }) e o saquinho de sorteio (sem repetir)
 
-function newGame(mode, keys, level, aiSides, coop = null) {
+function newGame(mode, keys, level, aiSides, coop = null, lvl = 1) {
   const ais = [null, null];
   for (const s of aiSides) ais[s] = createAI(coop ? 'coop' : level, s);
-  return { m: createMatch(mode, keys, level, coop), pw: createPowers(), ais, restartAt: 0 };
+  return { m: createMatch(mode, keys, level, coop, lvl), pw: createPowers(), ais, restartAt: 0 };
 }
 const newDemo = () => newGame('cpu', ['a', 'b'], CONFIG.CPU.demoLevel, [0, 1]);
 const isHost = () => net.getRole() === 'host';
@@ -64,17 +65,26 @@ function startMatch(mode, level = 'normal') {
   beginMatch(newGame(mode, [who, other], level, mode === 'cpu' ? (BOT ? [0, 1] : [1]) : []));
 }
 
-// Modo Conexão neste celular (as duas no mesmo aparelho). Online, a sala é criada pelo onlineHost(kind).
-function startCoop(kind) {
+// Modo Conexão neste celular (as duas no mesmo aparelho). Online, a sala é criada pelo onlineHost(kind, lvl).
+function startCoop(kind, lvl = 1) {
   const who = ui.getWho();
-  beginMatch(newGame('local', [who, who === 'a' ? 'b' : 'a'], 'coop', BOT ? [0, 1] : [], kind));
+  beginMatch(newGame('local', [who, who === 'a' ? 'b' : 'a'], 'coop', BOT ? [0, 1] : [], kind, lvl));
 }
+
+// Nível seguinte da "Nossa Sintonia" (no último, repete).
+const nextLevel = (c) => Math.min(c.level + 1, COOP.sintonia.levels.length);
 
 function beginMatch(g) {
   game = g;
   coopStats = g.m.coop ? ui.loadCoopStats(g.m.coop.kind) : null;
   takeTableHearts();
-  if (g.m.coop && g.m.coop.kind === 'letters') resetCards();
+  if (g.m.coop && g.m.coop.kind !== 'rally') resetCards(); // carta: desafio próprio e objeto 💌 da sintonia
+  const lv = g.m.coop && levelOf(g.m.coop);
+  if (lv) {
+    setTimeout(() => { if (game === g) ui.toast(TEXTS.levelStart.replace('{n}', g.m.coop.level).replace('{nome}', lv.name), 2.4, 'rally', TEXTS.levelGoal); }, 300);
+    const lock = lv.lock && Math.min(...Object.values(lv.lock));
+    if (lock) setTimeout(() => { if (game === g && state === 'PLAYING') ui.toast(TEXTS.lockHint.replace('{n}', lock), 2.2, 'rally'); }, 3000);
+  }
   votes = [false, false];
   setSingleSide(g.m.mode !== 'local');
   resetInput();
@@ -128,7 +138,8 @@ function resume(fromNet = false) {
 
 function rematch() {
   if (!game || state !== 'GAME_OVER') return;
-  if (game.m.mode !== 'online') { startMatch(game.m.mode, game.m.level); return; }
+  const c = game.m.coop;
+  if (game.m.mode !== 'online') { if (c) startCoop(c.kind, nextLevel(c)); else startMatch(game.m.mode, game.m.level); return; }
   if (votes[0]) return;
   votes[0] = true;
   net.send({ t: 'rematch' });
@@ -245,6 +256,37 @@ function onDrop(g, e, live) {
   }
 }
 
+// ---------- Nossa Sintonia ----------
+const COLLECT_FX = { heart: C.hearts, flower: ['#ff4f8b', '#ffc2d6', '#3fae5a', '#fff'], star: ['#ffd23f', '#fff6c2', '#fff'], plane: ['#c8d4ff', '#fff', '#ff9ec4'] };
+
+function onCollect(g, e, live) {
+  fx.burst(e.x, e.y, 14, COLLECT_FX[e.k] || C.hearts, { speed: [30, 100], life: [0.4, 0.8], size: [1, 2] });
+  fx.burst(e.x, e.y, 6, C.hearts, { heart: true, speed: [20, 70], life: [0.6, 1], grav: -40, drag: 2 });
+  fx.ring(e.x, e.y, '#fff', 20, 0.4);
+  fx.text(e.x, e.y - 12, '+' + e.pts, e.k === 'star' ? '#ffd23f' : '#ffb3d9', 18, 0.8);
+  if (!live) return;
+  if (e.k === 'plane') { ui.toast(TEXTS.bonus.replace('{n}', e.pts).replace('❤️', '✈️'), 1, 'rally'); sfx.point(true, false); } else sfx.ready();
+  ui.popScore(0); ui.popScore(1);
+}
+
+// Barra cheia: nível completo. Abre o próximo (guardado no celular) e dá corações.
+function onLevelUp(g, e, live) {
+  fx.confetti(FX.confetti);
+  fx.flash('#fff', 0.5);
+  if (!live) return;
+  state = 'GAME_OVER';
+  const c = g.m.coop, last = c.level >= COOP.sintonia.levels.length;
+  if (!last && c.level + 1 > coopStats.best) coopStats.best = c.level + 1; // nível liberado
+  addHearts(COOP.sintonia.levelHearts);
+  if (hostCoop) hostCoop.lvl = nextLevel(c);
+  sfx.final();
+  audio.music('win');
+  ui.showCoopOver(g.m, last ? TEXTS.allDone : TEXTS.levelDone,
+    TEXTS.levelReward.replace('{h}', COOP.sintonia.levelHearts).replace('{nome}', levelOf(c).name), last ? TEXTS.levelAgain : TEXTS.levelNext);
+  if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
+  if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
+}
+
 // ---------- Cartas que atravessam a distância ----------
 function resetCards() {
   cardPool = [...COOP.letters.cards.map((t) => ({ t, w: null })), ...ui.loadCards()];
@@ -266,8 +308,7 @@ function onLetter(g, e, live) {
   fx.ring(e.x, e.y, '#ff9ec4', 26, 0.5);
   if (!g.replica && e.card == null) { const c = pickCard(); e.card = c.t; e.by = c.w; }
   if (!live) return;
-  coopStats.best++; // nas cartas, o "recorde" é o total de cartas abertas
-  addHearts(COOP.letters.hearts);
+  if (g.m.coop.kind === 'letters') { coopStats.best++; addHearts(COOP.letters.hearts); } // aqui o "recorde" é o total de cartas abertas
   sfx.ready();
   openCard(e.card, e.by);
 }
@@ -353,6 +394,8 @@ function handleEvents(g, live) {
     else if (e.type === 'bonus') onBonus(g, e, live);
     else if (e.type === 'drop') onDrop(g, e, live);
     else if (e.type === 'letter') onLetter(g, e, live);
+    else if (e.type === 'collect') onCollect(g, e, live);
+    else if (e.type === 'levelup') onLevelUp(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
   if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
@@ -390,8 +433,8 @@ function updateSlowMo() {
 // Host: começa (ou recomeça) a partida. A convidada joga do lado 1 e controla a raquete pelo input que manda.
 function startOnline() {
   const who = ui.getWho(), keys = [who, who === 'a' ? 'b' : 'a']; // se escolheram a mesma, a convidada fica com a outra
-  net.send({ t: 'start', keys, coop: hostCoop });
-  const g = newGame('online', keys, BOT_LEVEL, BOT ? [0] : [], hostCoop);
+  net.send({ t: 'start', keys, coop: hostCoop && hostCoop.kind, lvl: hostCoop && hostCoop.lvl });
+  const g = newGame('online', keys, BOT_LEVEL, BOT ? [0] : [], hostCoop && hostCoop.kind, hostCoop ? hostCoop.lvl : 1);
   g.remote = [false, true];
   g.out = [];
   remoteIn = null;
@@ -399,11 +442,11 @@ function startOnline() {
 }
 
 // Convidada: não simula; desenha a réplica e manda o dedo.
-function startGuest(keys, coop) {
-  const g = createReplica(keys, coop);
+function startGuest(keys, coop, lvl) {
+  const g = createReplica(keys, coop, lvl);
   if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
-  if (coop === 'letters') net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio
+  if (coop && coop !== 'rally') net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio
 }
 
 function guestPower() {
@@ -447,7 +490,7 @@ function hostSend(now) {
 function onNetMessage(msg) {
   const host = isHost(), replica = game && game.replica;
   switch (msg.t) {
-    case 'start': if (!host) startGuest(msg.keys, msg.coop || null); break;
+    case 'start': if (!host) startGuest(msg.keys, msg.coop || null, msg.lvl || 1); break;
     case 's': if (replica) pushSnap(game, msg, performance.now()); break;
     case 'e': if (replica) pushEvents(game, msg.ev); break;
     case 'i': if (host && (!remoteIn || msg.sq > remoteIn.sq)) remoteIn = msg; break;
@@ -561,7 +604,7 @@ initInput(toLogical, usePower);
 if (CONFIG.DEBUG) {
   window.gameDebug = {
     give: (side, p) => { if (game) game.pw.stored[side] = p; },
-    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, ...coopStats } : null),
+    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, level: game.m.coop.level, ...coopStats } : null),
     ai: (side, cfg) => { const ai = game && game.ais[side]; if (ai) ai.cfg = { ...ai.cfg, ...cfg }; },
     cards: () => cardPool.length,
   };
@@ -574,7 +617,7 @@ ui.initUI({
   closeCard: () => closeCard(),
   rematch,
   power: usePower,
-  onlineHost: (kind = null) => { hostCoop = kind; net.host(netHandlers('host')); },
+  onlineHost: (kind = null, lvl = 1) => { hostCoop = kind ? { kind, lvl } : null; net.host(netHandlers('host')); },
   onlineJoin: (code) => net.join(code, netHandlers('join')),
   onlineCancel: () => net.leave(),
   update: pwa.applyUpdate,

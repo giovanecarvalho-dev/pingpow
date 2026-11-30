@@ -20,7 +20,7 @@ export function snapshot(g, ts, slow) {
     b: [r1(b.x), r1(b.y), r1(b.z), r1(b.vx), r1(b.vy), r1(b.speed), b.smash ? 1 : 0, b.curve],
     p: m.paddles.map((p) => [r1(p.x), r1(p.vx), r2(p.swing), r2(p.frozen), p.armed || 0]),
     bar: g.pw.bar, st: g.pw.stored,
-    ...(m.coop ? { cs: m.coop.score, ob: m.coop.objs.map((o) => [o.k, r1(o.x), r1(o.y)]) } : {}),
+    ...(m.coop ? { cs: m.coop.score, ob: m.coop.objs.map((o) => [o.k, r1(o.x), r1(o.y), o.n]) } : {}),
   };
 }
 
@@ -32,14 +32,14 @@ export function packEvent(e, m, ts) {
 }
 
 // ---------- Convidada ----------
-// keys: personagens [host, convidada], como o host mandou. coop: desafio do Modo Conexão ou null.
-export function createReplica(keys, coop = null) {
+// keys: personagens [host, convidada], como o host mandou. coop: desafio do Modo Conexão ou null (lvl: nível).
+export function createReplica(keys, coop = null, lvl = 1) {
   const m = {
     mode: 'online', keys: [keys[1], keys[0]], level: 'normal',
     score: [0, 0], firstServer: 0, server: 0, phase: 'serve', timer: RULES.serveDelay,
     lastScorer: -1, winner: -1, ball: createBall(), paddles: [createPaddle(0), createPaddle(1)], events: [], rally: 0,
   };
-  if (coop) { m.coop = createCoop(coop); m.ball.tune = m.coop.tune; }
+  if (coop) { m.coop = createCoop(coop, lvl); m.ball.tune = m.coop.tune; }
   return {
     m, pw: { bar: [0, 0], stored: [null, null] }, ais: [null, null], remote: [false, true], replica: true,
     snaps: [], bk: [], queue: [], off: null, slow: false, pending: 0,
@@ -99,7 +99,7 @@ export function updateReplica(R, now) {
   if (m.coop) { // Modo Conexão: placar do desafio e objetos da mesa (espelhados)
     m.coop.streak = a.ra;
     m.coop.score = a.cs || 0;
-    m.coop.objs = (a.ob || []).map(([k, x, y]) => ({ k, x: W - x, y: H - y }));
+    m.coop.objs = (a.ob || []).map(([k, x, y, n]) => ({ k, x: W - x, y: H - y, n: n || 0 }));
   }
 
   const ball = m.ball, ba = a.b, [x, y] = ballAt(R, rt);

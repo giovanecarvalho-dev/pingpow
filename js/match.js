@@ -6,8 +6,8 @@ import { createCoop, updateCoop } from './coop.js';
 const { RULES } = CONFIG;
 
 // mode: 'local' | 'cpu' | 'online'. keys: [personagem da P1, personagem da P2]
-// coop: desafio do Modo Conexão ('rally') ou null (competitivo).
-export function createMatch(mode, keys, level = 'normal', coop = null) {
+// coop: desafio do Modo Conexão ('rally' | 'letters' | 'sintonia') ou null (competitivo); lvl: nível do desafio.
+export function createMatch(mode, keys, level = 'normal', coop = null, lvl = 1) {
   const first = Math.random() < 0.5 ? 0 : 1;
   const m = {
     mode, keys, level,
@@ -18,7 +18,7 @@ export function createMatch(mode, keys, level = 'normal', coop = null) {
     paddles: [createPaddle(0), createPaddle(1)],
     events: [], rally: 0,
   };
-  if (coop) { m.coop = createCoop(coop); m.ball.tune = m.coop.tune; }
+  if (coop) { m.coop = createCoop(coop, lvl); m.ball.tune = m.coop.tune; }
   m.events.push({ type: 'serve', side: first, mp: -1 });
   return m;
 }
