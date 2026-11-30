@@ -3,6 +3,7 @@
 # Uso: python3 tools/cdp.py <pasta de saída> <url> '<passos json>'
 # Passos: ["wait",s] ["until","expr js",timeout] ["expect","expr js","descrição"] ["eval","expr"]
 #         ["tap",x,y] ["tapsel","seletor"] ["drag","seletor",de,ate] ["shot","nome"] ["reload"]
+#         ["tapsel","seletor",[x,y]] (toca com outro dedo parado em x,y: a outra jogadora arrastando)
 #         ["save","expr js","arquivo"] (grava o valor) · ["typefile","seletor","arquivo",timeout] (espera o arquivo e digita)
 #         ["sh","comando"] (roda no shell, ex.: derrubar o servidor pra testar o offline)
 #         ["cdp","Metodo.doDevTools",{params}] (ex.: ["cdp","Network.emulateNetworkConditions",{"offline":true,...}])
@@ -93,9 +94,11 @@ try:
     call('Emulation.setDeviceMetricsOverride', width=W, height=H, deviceScaleFactor=2, mobile=True)
     call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
     call('Page.navigate', url=URL); time.sleep(1.5)
-    def tap(x, y):
-        for t in ('touchStart', 'touchEnd'):
-            call('Input.dispatchTouchEvent', type=t, touchPoints=[{'x': x, 'y': y}] if t == 'touchStart' else [])
+    def tap(x, y, hold=None):  # hold: [x, y] de outro dedo que fica na tela durante o toque
+        h = [{'x': hold[0], 'y': hold[1], 'id': 1}] if hold else []
+        if h: call('Input.dispatchTouchEvent', type='touchStart', touchPoints=h)
+        call('Input.dispatchTouchEvent', type='touchStart', touchPoints=h + [{'x': x, 'y': y, 'id': 2}])
+        call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[])  # solta os dois juntos (o CDP não solta um só)
         time.sleep(0.15)
     for st in STEPS:
         k = st[0]
@@ -121,7 +124,7 @@ try:
             elif k == 'tap': tap(st[1], st[2])
             elif k == 'tapsel':
                 x, y = js(f"(()=>{{const e=document.querySelector({json.dumps(st[1])});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]}})()")
-                tap(x, y)
+                tap(x, y, st[2] if len(st) > 2 else None)
             elif k == 'eval':
                 print('EVAL', st[1][:60], '=>', js(st[1]))
             elif k == 'save':

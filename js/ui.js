@@ -104,13 +104,26 @@ export function initUI(h) {
   $('btn-local').onclick = () => h.start('local');
   $('btn-cpu').onclick = () => { $('cpu-levels').hidden = !$('cpu-levels').hidden; };
   document.querySelectorAll('[data-level]').forEach((b) => { b.onclick = () => h.start('cpu', b.dataset.level); });
-  $('btn-pause').onclick = h.pause;
-  $('btn-resume').onclick = h.resume;
+  // Botões da partida respondem no toque (pointerdown), não no click: no iPhone o click não sai
+  // quando já tem outro dedo na tela (a outra jogadora arrastando), e o poder pedia 2 toques.
+  let pressId = null, pressAt = -1e9;
+  const press = (id, fn) => $(id).addEventListener('pointerdown', (e) => {
+    if (e.button) return; // botão direito/do meio do mouse
+    pressId = e.pointerId; pressAt = performance.now();
+    fn();
+  });
+  press('btn-pause', h.pause);
+  press('btn-resume', h.resume);
+  press('btn-rematch', h.rematch);
+  press('power-0', () => h.power(0));
+  press('power-1', () => h.power(1));
+  // O click que o navegador ainda gera ao soltar esse dedo não pode cair num botão da tela que abriu.
+  const release = (e) => { if (e.pointerId === pressId) { pressId = null; pressAt = performance.now(); } };
+  addEventListener('pointerup', release, true);
+  addEventListener('pointercancel', release, true);
+  addEventListener('click', (e) => { if (performance.now() - pressAt < 400) e.stopPropagation(); }, true);
   $('btn-pause-menu').onclick = h.menu;
   $('btn-over-menu').onclick = h.menu;
-  $('btn-rematch').onclick = h.rematch;
-  $('power-0').onclick = () => h.power(0);
-  $('power-1').onclick = () => h.power(1);
   document.querySelectorAll('.btn-sound').forEach((b) => {
     b.onclick = () => { soundBack = screens.pause.hidden ? 'menu' : 'pause'; show('sound'); h.soundPanel(true); };
   });

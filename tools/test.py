@@ -80,12 +80,17 @@ def t_cpu(base):
 
 def t_local(base):
     t0 = time.time()
-    ok, text = browser('local', base + '/', BOOT + [
+    # Toques com a outra jogadora com o dedo na tela: no iPhone o click não sai com 2 dedos (o poder pedia 2 toques).
+    ok, text = browser('local', base + '/?debug=1', BOOT + [
         ['tapsel', '#btn-local'], ['wait', 1],
         ['expect', 'document.getElementById("hud").classList.contains("local")', 'HUD da P2 girado'],
-        ['tapsel', '#btn-pause'], ['expect', vis('screen-pause'), 'pausou'],
-        ['tapsel', '#btn-resume'], ['wait', 0.5], ['expect', hid('screen-pause'), 'continuou']])
-    record('2 Jogadoras, pausa e continuar', t0, ok, text)
+        ['eval', 'gameDebug.give(0, "freeze"), gameDebug.give(1, "smash")'], ['wait', 0.3],
+        ['expect', vis('power-0') + ' && ' + vis('power-1'), 'botões de poder apareceram'],
+        ['tapsel', '#power-1', [195, 700]], ['tapsel', '#power-0', [195, 200]], ['wait', 0.3],
+        ['expect', hid('power-0') + ' && ' + hid('power-1'), 'poderes no 1º toque, com a outra tocando na tela'],
+        ['tapsel', '#btn-pause', [195, 200]], ['expect', vis('screen-pause'), 'pausou (com 2 dedos)'],
+        ['tapsel', '#btn-resume', [195, 700]], ['wait', 0.5], ['expect', hid('screen-pause'), 'continuou (com 2 dedos)']])
+    record('2 Jogadoras: poderes, pausa e continuar com 2 dedos', t0, ok, text)
 
 
 def t_online(base):

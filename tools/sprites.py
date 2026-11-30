@@ -9,6 +9,8 @@ ROOT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os
 DIR = os.path.join(ROOT, 'assets', 'sprites')
 OUT = os.path.join(ROOT, 'assets', 'sprites.json')
 FPS = {'idle': 5, 'run': 10, 'swing': 0, 'win': 8}  # swing acompanha a raquete (fps não é usado)
+# Lista enxuta (10): parada e rebatida nas duas vistas + retrato. O resto é opcional.
+ESSENTIAL = {f'{k}_{v}_{st}' for k in 'ab' for v in ('back', 'front') for st in ('idle', 'swing')} | {'a_portrait', 'b_portrait'}
 
 
 def expected():
@@ -59,8 +61,8 @@ def main():
             if w % h:
                 problems.append(f'{f}: {w}×{h} não divide em quadros {h}×{h} (esperado {fs * n}×{fs}: {n} quadros de {fs}×{fs})')
                 continue
-            if h != fs or w // h != n:
-                problems.append(f'{f}: {w}×{h} = {w // h} quadros de {h}×{h} (esperado {n} de {fs}×{fs}); incluído assim mesmo')
+            if h != fs:  # a quantidade de quadros é livre (4 é o normal)
+                problems.append(f'{f}: {w // h} quadros de {h}×{h} (esperado {fs}×{fs}, ex.: {fs * n}×{fs} com {n} quadros); incluído assim mesmo')
             a = {'file': f, 'frame': [h, h], 'frames': w // h, 'fps': spec['fps'], 'anchor': [h // 2, h]}
         else:
             ew, eh = spec['size']
@@ -84,8 +86,11 @@ def main():
         out.write(body)
 
     print(f'sprites.json: {len(anims)} de {len(exp)} arquivos')
-    if missing:
-        print('faltam (o jogo usa o desenho por código):', ', '.join(missing))
+    need = [m for m in missing if m in ESSENTIAL]
+    if need:
+        print('faltam da lista enxuta (README):', ', '.join(need))
+    if len(need) < len(missing):
+        print('opcionais que faltam (o jogo usa um substituto):', ', '.join(m for m in missing if m not in ESSENTIAL))
     for p in problems:
         print('problema:', p)
     if extra:

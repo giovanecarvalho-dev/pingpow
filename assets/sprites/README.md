@@ -9,23 +9,34 @@ python3 tools/sprites.py
 O script gera o `assets/sprites.json` e avisa o que falta, o que está com tamanho errado e os nomes que ele não reconhece.
 Arquivo que faltar não quebra nada: o jogo usa o desenho atual no lugar. Dá pra ir colocando aos poucos.
 
-## Os 21 arquivos
+## Lista enxuta: 10 arquivos bastam
 
-`a` e `b` são as duas personagens (as mesmas do `PLAYERS` no `js/config.js`).
+`a` e `b` são as duas personagens (as mesmas do `PLAYERS` no `js/config.js`). Cada animação é uma tira de quadros de 32×32 (4 quadros = 128×32; de 2 a 6 também funciona).
+
+**1. Essencial (6), com isso o jogo já fica em pixel art:**
 
 | Arquivo | Tamanho | O que é |
 |---|---|---|
-| `a_back_idle.png`, `b_back_idle.png` | 128×32 (4 quadros de 32×32) | de costas, parada (respirando) |
-| `a_back_run.png`, `b_back_run.png` | 128×32 | de costas, correndo de lado |
-| `a_back_swing.png`, `b_back_swing.png` | 128×32 | de costas, rebatendo (do começo ao fim do golpe) |
-| `a_front_idle.png`, `b_front_idle.png` | 128×32 | de frente, parada |
-| `a_front_run.png`, `b_front_run.png` | 128×32 | de frente, correndo de lado |
-| `a_front_swing.png`, `b_front_swing.png` | 128×32 | de frente, rebatendo |
-| `a_win.png`, `b_win.png` | 128×32 | de frente, comemorando (pulando, braços pra cima) |
-| `a_portrait.png`, `b_portrait.png` | 64×64 | busto de frente, pro menu e a tela de vitória |
-| `ball.png` | 8×8 | a bola |
-| `icon_fire.png`, `icon_curve.png`, `icon_ice.png` | 16×16 | ícones dos poderes (smash, curva, congelar) |
-| `arena_bg.png` | 270×480 | cenário em volta da mesa |
+| `a_back_idle.png`, `b_back_idle.png` | 128×32 | de costas, parada (respirando). É a jogadora de baixo |
+| `a_front_idle.png`, `b_front_idle.png` | 128×32 | de frente, parada. É a jogadora de cima |
+| `a_portrait.png`, `b_portrait.png` | 64×64 | busto de frente (1 imagem), pro menu e a tela de vitória |
+
+**2. Recomendado (4), dá vida à rebatida:**
+
+| Arquivo | Tamanho | O que é |
+|---|---|---|
+| `a_back_swing.png`, `b_back_swing.png` | 128×32 | de costas, golpe com a raquete (do começo ao fim) |
+| `a_front_swing.png`, `b_front_swing.png` | 128×32 | de frente, golpe |
+
+**3. Opcional, só se sobrar tempo** (o que faltar já tem substituto no jogo):
+
+| Arquivo | Tamanho | Sem ele |
+|---|---|---|
+| `a_back_run.png`, `b_back_run.png`, `a_front_run.png`, `b_front_run.png` | 128×32 | ela desliza com a animação parada |
+| `a_win.png`, `b_win.png` | 128×32 | comemora pulando com a animação de frente |
+| `ball.png` | 8×8 | bola desenhada pelo jogo |
+| `icon_fire.png`, `icon_curve.png`, `icon_ice.png` | 16×16 | emojis 🔥 🌀 ❄️ no botão |
+| `arena_bg.png` | 270×480 | piso desenhado pelo jogo |
 
 **Regras:**
 - Fundo transparente (menos na arena) e pixel art puro, sem suavização. A mesma paleta nas duas.
@@ -40,7 +51,7 @@ Arquivo que faltar não quebra nada: o jogo usa o desenho atual no lugar. Dá pr
 Os nomes dos botões podem mudar no site; a ideia é esta:
 
 1. **Pose base:** crie a personagem usando a foto (em `referencias/`, fora do Git) como referência. Estilo chibi, 32×32, vista de cima com 4 direções. *South* = de frente; *north* = de costas.
-2. **Animações a partir da pose base**, com 4 quadros cada: parada (respirando), correndo de lado, rebatida (golpe com a raquete) e comemoração.
+2. **Animações a partir da pose base**, com 4 quadros cada: parada (respirando) e rebatida (golpe com a raquete), nas vistas *south* e *north*. Corrida e comemoração só se sobrar tempo.
 3. **Consistência:** use o mesmo prompt de estilo nas duas e mude só o cabelo, o rosto e a roupa. A roupa pode usar a cor de cada uma no jogo (rosa `#ff5d8f` e azul `#4cc9f0`), ou essas cores mudam no `config.js` pra combinar com a arte.
 4. **Limpeza:** acerte os detalhes no Aseprite, LibreSprite ou Piskel e exporte cada animação como tira de 1 linha (no Piskel: Exportar → PNG → spritesheet).
 5. **Retrato** 64×64: busto de frente, no mesmo estilo.

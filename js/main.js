@@ -424,6 +424,8 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Boot ----------
 initRender(document.getElementById('game'));
 initInput(toLogical, usePower);
+// ?debug=1: gameDebug.give(1, 'smash') dá um poder pra P2 (usado pelo tools/test.py).
+if (CONFIG.DEBUG) window.gameDebug = { give: (side, p) => { if (game) game.pw.stored[side] = p; } };
 ui.initUI({
   boot: () => { audio.unlock(); toMenu(); ui.maybeInstallHint(); },
   start: startMatch,
