@@ -20,6 +20,7 @@ export function snapshot(g, ts, slow) {
     b: [r1(b.x), r1(b.y), r1(b.z), r1(b.vx), r1(b.vy), r1(b.speed), b.smash ? 1 : 0, b.curve],
     p: m.paddles.map((p) => [r1(p.x), r1(p.vx), r2(p.swing), r2(p.frozen), p.armed || 0]),
     bar: g.pw.bar, st: g.pw.stored,
+    ...(m.coop ? { cs: m.coop.score, ob: m.coop.objs.map((o) => [o.k, r1(o.x), r1(o.y)]) } : {}),
   };
 }
 
@@ -95,7 +96,11 @@ export function updateReplica(R, now) {
   m.timer = a.ph === b.ph ? lerp(a.tm, b.tm, k) : a.tm;
   m.server = flip(a.sv); m.lastScorer = flip(a.ls); m.winner = flip(a.wn); m.rally = a.ra;
   m.score[0] = a.sc[1]; m.score[1] = a.sc[0];
-  if (m.coop) m.coop.streak = a.ra;
+  if (m.coop) { // Modo Conexão: placar do desafio e objetos da mesa (espelhados)
+    m.coop.streak = a.ra;
+    m.coop.score = a.cs || 0;
+    m.coop.objs = (a.ob || []).map(([k, x, y]) => ({ k, x: W - x, y: H - y }));
+  }
 
   const ball = m.ball, ba = a.b, [x, y] = ballAt(R, rt);
   ball.x = W - x; ball.y = H - y;

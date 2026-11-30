@@ -53,8 +53,8 @@ def vis(i): return f'!document.getElementById("{i}").hidden'
 def hid(i): return f'document.getElementById("{i}").hidden'
 SCORE = ['expect', '/\\d+ × \\d+/.test(document.getElementById("over-score").textContent)', 'placar final']
 # Espera o jogo carregar (o rótulo da versão é preenchido no boot), toca e espera o menu terminar de entrar.
-BOOT = [['until', 'document.getElementById("version").textContent.length > 0', 20], ['tap', 195, 400],
-        ['until', '!document.getElementById("screen-menu").hidden', 10], ['wait', 0.6]]
+BOOT = [['until', 'document.getElementById("version").textContent.length > 0', 20],
+        ['tapuntil', 195, 400, '!document.getElementById("screen-menu").hidden', 12], ['wait', 0.6]]
 
 
 # ---------- Sem navegador ----------
@@ -111,30 +111,55 @@ def t_coop(base):
     record('Conexão: "Não deixa cair!" (sequência, coração, queda, recorde)', t0, ok, text)
 
 
-# Conexão online: quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar e vê a mesma sequência.
+# Cartas: escreve uma carta em "Nossas cartas", joga com 2 CPUs (que miram no envelope) e abre cartas.
+def t_letters(base):
+    t0 = time.time()
+    ok, text = browser('letters', base + '/?debug=1&bot=easy&online=1', BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '#btn-cards'], ['wait', 0.4],
+        ['eval', 'document.getElementById("card-input").value = "Carta de teste 💌"'], ['tapsel', '#btn-card-add'], ['wait', 0.3],
+        ['expect', 'document.getElementById("card-list").textContent.includes("Carta de teste")', 'carta guardada'],
+        ['tapsel', '#btn-cards-back'], ['wait', 0.4],
+        ['expect', 'document.getElementById("btn-cards").textContent.includes("(1)")', 'contador de cartas'],
+        ['tapsel', '[data-coop="letters"]'], ['wait', 0.3], ['tapsel', '#btn-coop-here'], ['wait', 0.5],
+        ['expect', 'gameDebug.cards() === 6', 'carta escrita entra no sorteio'],
+        ['until', vis('screen-card'), 60],
+        ['expect', 'document.querySelector("#card-1 .card-text").textContent.length > 3', 'carta com texto'],
+        ['expect', vis('card-2'), 'carta girada pra outra (mesmo celular)'],
+        ['until', hid('screen-card'), 10], ['until', COOP + '.score >= 2', 60]])
+    record('Conexão: cartas (escrever, abrir envelope, carta e continuar)', t0, ok, text)
+
+
+# Conexão online ("Cartas"): quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar.
+# As cartas dela entram no sorteio, a carta aparece nas duas e o Continuar de uma fecha nas duas.
 def t_coop_online(base):
     t0 = time.time()
     code = os.path.join(TMP, 'code-coop.txt')
     host = BOOT + [
-        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="rally"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="letters"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
         ['expect', vis('host-mode'), 'sala mostra o modo'],
         ['until', 'document.getElementById("room-code").textContent.length===4', 25],
         ['save', 'document.getElementById("room-code").textContent', code],
-        ['until', vis('hud'), 45], ['until', COOP + '.streak >= 6', 60],
+        ['until', vis('hud'), 45], ['until', 'gameDebug.cards() === 6', 15],
+        ['until', vis('screen-card'), 90], ['until', hid('screen-card'), 30],  # a convidada tocou em Continuar
         ['until', vis('notice'), 60],
         ['expect', 'document.getElementById("notice").textContent.includes("saiu")', 'aviso de que a outra saiu']]
     guest = BOOT + [
+        ['eval', 'localStorage.setItem("pingpow.cards", JSON.stringify([{ t: "Carta da convidada", w: "b" }]))'],
         ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
         ['until', vis('hud'), 45],
         ['expect', 'document.getElementById("hud").classList.contains("coop")', 'convidada no Conexão'],
-        ['until', COOP + '.streak >= 6', 60], ['until', COOP + '.hearts >= 1', 20],
-        ['wait', 1], ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1],
+        ['until', vis('screen-card'), 90],
+        ['expect', 'document.querySelector("#card-1 .card-text").textContent.length > 3', 'carta na convidada'],
+        ['expect', hid('card-2'), 'online: carta sem a cópia girada'],
+        # sai logo depois de continuar: a próxima carta leva mais que isso pra abrir (saque + viagem da bola)
+        ['wait', 1], ['tapsel', '#btn-card-go'], ['wait', 0.6], ['expect', hid('screen-card'), 'continuou'],
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1],
         ['expect', vis('screen-menu'), 'voltou ao menu']]
     with ThreadPoolExecutor(2) as ex:
         fh = ex.submit(browser, 'coop-host', base + '/?debug=1&bot=easy&online=1', host)
         fg = ex.submit(browser, 'coop-guest', base + '/?debug=1&bot=easy&online=1', guest)
         (okh, th), (okg, tg) = fh.result(), fg.result()
-    record('Conexão online: sala do desafio, sequência e corações nas duas', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+    record('Conexão online: cartas das duas, carta nas duas telas e continuar', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
 def t_online(base):
@@ -189,12 +214,12 @@ def t_sprites():
     proj = copy_project('proj-sprites')
     code, text = run([PY, 'tools/fake_sprites.py', os.path.join(proj, 'assets', 'sprites')])
     code2, text2 = run([PY, 'tools/sprites.py', proj])
-    if code or code2 or '22 de 22' not in text2:
+    if code or code2 or '23 de 23' not in text2:
         record('sprites (provisórios)', t0, False, text + text2); return
     port = free_port(); srv = serve(proj, port)
     try:
         time.sleep(0.5)
-        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait', 'heart'])
+        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait', 'heart', 'envelope'])
         ok, text = browser('sprites', f'http://127.0.0.1:{port}/?debug=1&bot=easy', [
             ['wait', 3],
             ['expect', f'import("./js/sprites.js").then(s => {names}.every(n => s.anim(n)))', 'sprites carregados'],
@@ -250,7 +275,7 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base)]
+    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base)]
     if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base)]
     else: print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:

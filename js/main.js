@@ -25,7 +25,7 @@ const BOT_LEVEL = CONFIG.CPU[BOT] ? BOT : 'hard';
 const BOT_COOP = BOT && COOP[PARAMS.get('coop')] ? PARAMS.get('coop') : null;
 const PINK = C.hearts;
 
-// BOOT | MENU | PLAYING | PAUSED | GAME_OVER | NET_WAIT (online: reconectando). POINT = fase da partida.
+// BOOT | MENU | PLAYING | PAUSED | GAME_OVER | NET_WAIT (online: reconectando) | CARD (carta aberta). POINT = fase da partida.
 let state = 'BOOT';
 let game = null;    // partida de verdade: { m, pw, ais } · online: host tem remote/out; convidada é uma réplica
 let demo = null;    // CPU × CPU sem som, no fundo do menu
@@ -39,6 +39,7 @@ let votes = [false, false];   // revanche: [eu, a outra]
 let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
 let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei (null = competitivo)
 let coopStats = null; // { best, hearts } do desafio atual, guardados no celular
+let cardPool = [], cardBag = []; // cartas ({ t: texto, w: quem escreveu }) e o saquinho de sorteio (sem repetir)
 
 function newGame(mode, keys, level, aiSides, coop = null) {
   const ais = [null, null];
@@ -73,6 +74,7 @@ function beginMatch(g) {
   game = g;
   coopStats = g.m.coop ? ui.loadCoopStats(g.m.coop.kind) : null;
   takeTableHearts();
+  if (g.m.coop && g.m.coop.kind === 'letters') resetCards();
   votes = [false, false];
   setSingleSide(g.m.mode !== 'local');
   resetInput();
@@ -228,6 +230,7 @@ function onDrop(g, e, live) {
   fx.shake(FX.shakePoint);
   if (!live) return;
   hitStop = Math.max(hitStop, FX.pointStop);
+  if (g.m.coop.kind !== 'rally') { ui.toast(TEXTS.dropZero, COOP.dropPause, 'point'); sfx.point(false, false); return; }
   const rec = e.streak > coopStats.best;
   const msg = e.streak ? TEXTS.drop.replace('{n}', e.streak) : TEXTS.dropZero;
   if (rec) {
@@ -240,6 +243,52 @@ function onDrop(g, e, live) {
     ui.toast(msg, COOP.dropPause, 'point');
     sfx.point(false, false);
   }
+}
+
+// ---------- Cartas que atravessam a distância ----------
+function resetCards() {
+  cardPool = [...COOP.letters.cards.map((t) => ({ t, w: null })), ...ui.loadCards()];
+  cardBag = [];
+}
+
+function pickCard() {
+  if (!cardBag.length) {
+    cardBag = cardPool.slice();
+    for (let i = cardBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cardBag[i], cardBag[j]] = [cardBag[j], cardBag[i]]; }
+  }
+  return cardBag.pop();
+}
+
+// A bola abriu o envelope: o host sorteia a carta (vai junto no evento) e o jogo para nas duas telas.
+function onLetter(g, e, live) {
+  fx.burst(e.x, e.y, 18, C.hearts, { heart: true, speed: [30, 110], life: [0.6, 1.1], size: [1, 2], grav: -40, drag: 2 });
+  fx.burst(e.x, e.y, 10, ['#fff6ea', '#fff'], { speed: [30, 90], life: [0.3, 0.6] });
+  fx.ring(e.x, e.y, '#ff9ec4', 26, 0.5);
+  if (!g.replica && e.card == null) { const c = pickCard(); e.card = c.t; e.by = c.w; }
+  if (!live) return;
+  coopStats.best++; // nas cartas, o "recorde" é o total de cartas abertas
+  addHearts(COOP.letters.hearts);
+  sfx.ready();
+  openCard(e.card, e.by);
+}
+
+function openCard(text, by) {
+  if (state !== 'PLAYING') return;
+  state = 'CARD';
+  audio.duck(true); // música baixinha enquanto elas conversam
+  ui.showCard(text, by && PLAYERS[by] ? ui.fill(TEXTS.cardFrom, PLAYERS[by].name) : TEXTS.cardTitle, game.m.mode === 'local');
+  if (BOT && !onlineGame()) setTimeout(() => closeCard(), 2000);
+}
+
+// Continuar (vale pras duas no online, como a pausa).
+function closeCard(fromNet = false) {
+  if (state !== 'CARD') return;
+  state = 'PLAYING';
+  resetInput();
+  audio.duck(false);
+  ui.show(null);
+  last = performance.now();
+  if (!fromNet && onlineGame()) net.send({ t: 'card', on: 0 });
 }
 
 function onPoint(g, e, live) {
@@ -303,6 +352,7 @@ function handleEvents(g, live) {
     else if (e.type === 'heart') onHeart(g, e, live);
     else if (e.type === 'bonus') onBonus(g, e, live);
     else if (e.type === 'drop') onDrop(g, e, live);
+    else if (e.type === 'letter') onLetter(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
   if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
@@ -353,6 +403,7 @@ function startGuest(keys, coop) {
   const g = createReplica(keys, coop);
   if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
+  if (coop === 'letters') net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio
 }
 
 function guestPower() {
@@ -402,6 +453,15 @@ function onNetMessage(msg) {
     case 'i': if (host && (!remoteIn || msg.sq > remoteIn.sq)) remoteIn = msg; break;
     case 'pw': if (host && game && state === 'PLAYING') doPower(game, 1, true); break;
     case 'pause': if (msg.on) pause(true); else resume(true); break;
+    case 'card': closeCard(true); break;
+    case 'cards':
+      if (host && game && game.m.coop && Array.isArray(msg.list)) {
+        const max = COOP.letters.maxLen;
+        cardPool.push(...msg.list.filter((c) => c && typeof c.t === 'string' && c.t.length <= max)
+          .slice(0, COOP.letters.maxCards).map((c) => ({ t: c.t, w: PLAYERS[c.w] ? c.w : null })));
+        cardBag = [];
+      }
+      break;
     case 'rematch':
       votes[1] = true;
       if (state !== 'GAME_OVER') break; // ainda vendo o fim: o recado aparece na tela de vitória
@@ -501,8 +561,9 @@ initInput(toLogical, usePower);
 if (CONFIG.DEBUG) {
   window.gameDebug = {
     give: (side, p) => { if (game) game.pw.stored[side] = p; },
-    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, ...coopStats } : null),
+    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, ...coopStats } : null),
     ai: (side, cfg) => { const ai = game && game.ais[side]; if (ai) ai.cfg = { ...ai.cfg, ...cfg }; },
+    cards: () => cardPool.length,
   };
 }
 ui.initUI({
@@ -510,6 +571,7 @@ ui.initUI({
   start: startMatch,
   coop: startCoop,
   pause: () => pause(), resume: () => resume(), menu: () => toMenu(),
+  closeCard: () => closeCard(),
   rematch,
   power: usePower,
   onlineHost: (kind = null) => { hostCoop = kind; net.host(netHandlers('host')); },

@@ -342,17 +342,37 @@ export function drawPortrait(c, key) {
 }
 
 // ---------- Modo Conexão ----------
-// Coração em pixel art (9×8), desenhado por código enquanto não tem o heart.png.
-const HEART = ['.OO...OO.', 'OHFO.OFFO', 'OFFFOFFFO', 'OFFFFFFFO', '.OFFFFFO.', '..OFFFO..', '...OFO...', '....O....'];
-const HEART_COL = { O: '#6b1638', F: '#ff4f8b', H: '#ffc2d6' };
-const heartImg = document.createElement('canvas');
-heartImg.width = 9; heartImg.height = 8;
-HEART.forEach((row, y) => [...row].forEach((k, x) => {
-  if (k === '.') return;
-  const h = heartImg.getContext('2d');
-  h.fillStyle = HEART_COL[k];
-  h.fillRect(x, y, 1, 1);
-}));
+// Desenhos em pixel art feitos por código (enquanto não tem o PNG da arte): cada letra é uma cor.
+function pixelArt(rows, colors) {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length; c.height = rows.length;
+  const h = c.getContext('2d');
+  rows.forEach((row, y) => [...row].forEach((k, x) => {
+    if (colors[k]) { h.fillStyle = colors[k]; h.fillRect(x, y, 1, 1); }
+  }));
+  return c;
+}
+const heartImg = pixelArt(['.OO...OO.', 'OHFO.OFFO', 'OFFFOFFFO', 'OFFFFFFFO', '.OFFFFFO.', '..OFFFO..', '...OFO...', '....O....'],
+  { O: '#6b1638', F: '#ff4f8b', H: '#ffc2d6' });
+// Objetos da mesa (12×9, desenhados em 2×) e o PNG que substitui cada um.
+const OBJ_ART = {
+  letter: pixelArt(['OOOOOOOOOOOO', 'OPWWWWWWWWPO', 'OWPWWWWWWPWO', 'OWWPWWWWPWWO', 'OWWWPRRPWWWO', 'OWWWWRRWWWWO',
+    'OWWWWWWWWWWO', 'OWWWWWWWWWWO', 'OOOOOOOOOOOO'], { O: '#5a1840', W: '#fff6ea', P: '#ff9ec4', R: '#ff3d6e' }),
+};
+const OBJ_SPRITE = { letter: 'envelope' };
+
+// Objetos do Modo Conexão na mesa, balançando, com sombra e brilhinhos.
+function drawObjs(objs, dt) {
+  for (const o of objs) {
+    const y = Math.round(o.y + Math.sin(time * 2.5 + o.x) * 1.5);
+    g.fillStyle = C.shadow;
+    g.fillRect(Math.round(o.x) - 9, Math.round(o.y) + 9, 18, 3);
+    const a = spr.anim(OBJ_SPRITE[o.k]), art = OBJ_ART[o.k];
+    if (a) spr.drawAnim(g, a, 0, o.x, y);
+    else if (art) g.drawImage(art, Math.round(o.x - art.width), y - art.height, art.width * 2, art.height * 2);
+    if (Math.random() < dt * 4) fx.burst(o.x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 20, 1, ['#fff', '#ffd23f'], { speed: [2, 10], life: [0.3, 0.6] });
+  }
+}
 const tableHearts = []; // corações que aparecem na mesa durante a sequência ("Não deixa cair!")
 
 export function addTableHeart(x, y) {
@@ -396,6 +416,7 @@ export function draw(m, dt, over = false) {
   dimA = over ? Math.min(1, dimA + dt / CONFIG.FX.overFade) : 0;
   g.drawImage(bg, 0, 0);
   if (tableHearts.length) drawTableHearts(dt);
+  if (m && m.coop && m.coop.objs.length) drawObjs(m.coop.objs, dt);
   if (m) {
     const [p1, p2] = m.paddles;
     drawCharacter(p2, m.keys[1], moodOf(m, 1));

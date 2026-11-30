@@ -64,11 +64,29 @@
   <h2 data-text="coop"></h2>
   <p class="label sub" data-text="coopSub"></p>
   <button class="big coop-pick" data-coop="rally"><span class="nm"></span><small></small></button>
+  <button class="big coop-pick" data-coop="letters"><span class="nm"></span><small></small></button>
   <div class="row" id="coop-where" hidden>
     <button class="chip" id="btn-coop-here" data-text="coopHere"></button>
     <button class="chip" id="btn-coop-host" data-text="coopHost"></button>
   </div>
+  <button class="chip" id="btn-cards"></button>
   <button class="big" id="btn-coop-back" data-text="back"></button>
+</section>
+
+<section class="screen dim" id="screen-cards" hidden>
+  <h2 data-text="cardsTitle"></h2>
+  <p class="label sub" data-text="cardsSub"></p>
+  <textarea id="card-input" rows="3" enterkeyhint="done" aria-label="Nova carta"></textarea>
+  <button class="big" id="btn-card-add" data-text="addCard"></button>
+  <div class="scroll" id="card-list"></div>
+  <button class="big" id="btn-cards-back" data-text="back"></button>
+</section>
+
+<section class="screen dim" id="screen-card" hidden>
+  <div class="card" id="card-2"><p class="card-from"></p><p class="card-text"></p></div>
+  <div class="card" id="card-1"><p class="card-from"></p><p class="card-text"></p></div>
+  <p class="label hint" data-text="cardHint"></p>
+  <button class="big" id="btn-card-go" data-text="cardGo"></button>
 </section>
 
 <section class="screen online" id="screen-online" hidden>

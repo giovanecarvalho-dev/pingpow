@@ -41,6 +41,24 @@ function chooseAim(ai, m, hitX) {
   return best;
 }
 
+// Modo Conexão: mira no objeto da mesa (testa pontos da raquete e fica com o que passa mais perto dele).
+function coopAim(ai, m, hitX) {
+  const o = m.coop.objs[0];
+  if (!o) return 0; // sem objeto: devolve reto, pra parceira
+  const s = ai.side, b = m.ball, max = ai.cfg.aimMax, t = b.tune || {};
+  const speed = Math.min(b.speed * (t.up || BALL.speedUp), t.max || BALL.maxSpeed);
+  const from = { x: hitX, y: PADDLE_Y[s], vx: 0, vy: 0 };
+  let best = 0, bestD = Infinity;
+  for (let i = -4; i <= 4; i++) {
+    const off = (i / 4) * max, ang = off * PADDLE.maxBounceDeg * DEG;
+    from.vx = Math.sin(ang) * speed;
+    from.vy = (s === 0 ? -1 : 1) * Math.cos(ang) * speed;
+    const d = Math.abs(predictX(from, o.y) - o.x);
+    if (d < bestD) { bestD = d; best = off; }
+  }
+  return best;
+}
+
 export function updateAI(ai, m, pw, dt, usePower) {
   const s = ai.side, p = m.paddles[s], b = m.ball, c = ai.cfg;
   const coming = m.phase === 'rally' && (s === 1 ? b.vy < 0 : b.vy > 0);
@@ -70,7 +88,7 @@ export function updateAI(ai, m, pw, dt, usePower) {
     p.speedMul = c.speed;
     if (ai.react <= 0) {
       const x = predictX(b, p.y);
-      if (!ai.aimed) { ai.aim = chooseAim(ai, m, x); ai.aimed = true; }
+      if (!ai.aimed) { ai.aim = m.coop ? coopAim(ai, m, x) : chooseAim(ai, m, x); ai.aimed = true; }
       // Pra rebater com o ponto `aim` da raquete, ela fica deslocada pro outro lado.
       ai.aimX = x - ai.aim * (PADDLE.w / 2) + ai.err;
     }

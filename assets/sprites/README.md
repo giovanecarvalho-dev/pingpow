@@ -54,10 +54,10 @@ Na ordem em que os desafios vão ficando prontos. Tudo tem substituto desenhado 
 | Desafio | Arquivo | Tamanho | Onde fazer | O que é |
 |---|---|---|---|---|
 | Não deixa cair! | `heart.png` | 16×16 | GPT | coração que aparece na mesa (também é o objeto ❤️) |
-| Cartas | `envelope.png` | 16×16 | GPT | envelope fechado na mesa (também é o objeto 💌) |
-| Nossa Sintonia | `flower.png`, `star.png`, `plane.png` | 16×16 | GPT | objetos 🌷 flor, ⭐ estrela e ✈️ aviãozinho |
+| Cartas | `envelope.png` | 24×24 | GPT | envelope fechado na mesa (também é o objeto 💌) |
+| Nossa Sintonia | `flower.png`, `star.png`, `plane.png` | 24×24 | GPT | objetos 🌷 flor, ⭐ estrela e ✈️ aviãozinho |
 | Nossa Sintonia | `lock.png` | 8×8 | GPT | cadeado do objeto que ainda não abriu |
-| Níveis 3 a 5 | `obstacle.png` | 16×16 | GPT | obstáculo na mesa (ex.: vasinho de flor ou caixa de presente) |
+| Níveis 3 a 5 | `obstacle.png` | 24×24 | GPT | obstáculo na mesa (ex.: vasinho de flor ou caixa de presente) |
 | Distância não separa | `city_top.png`, `city_bottom.png` | 270×240 | GPT | a cidade de cada uma: a de cima e a de baixo da tela |
 | Distância não separa | `bridge.png`, `barrier.png` | 16×16 | GPT | tile da ponte e tile da barreira do meio (rio, nuvens…), que se repetem |
 | Distância não separa | `a_back_walk.png`, `b_back_walk.png` | 128×32 | PixelLab | de costas, andando pra frente (a de baixo indo pro meio) |

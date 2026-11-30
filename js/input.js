@@ -15,7 +15,7 @@ export function initInput(mapFn, powerCb) {
   onPower = powerCb;
 
   addEventListener('pointerdown', (e) => {
-    if (e.target.closest && e.target.closest('button, input, .screen, #install-hint, #net-wait, #notice')) return;
+    if (e.target.closest && e.target.closest('button, input, textarea, .screen, #install-hint, #net-wait, #notice')) return;
     const p = toLogical(e.clientX, e.clientY);
     const side = singleSide ? 0 : (p.y >= H / 2 ? 0 : 1);
     pointers.set(e.pointerId, { side });
@@ -41,7 +41,7 @@ export function initInput(mapFn, powerCb) {
   addEventListener('blur', () => keys.clear());
 
   // iOS: sem rolagem, zoom por pinça ou duplo toque.
-  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (!(e.target.closest && e.target.closest('.scroll'))) e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => e.preventDefault());
   let lastEnd = 0;

@@ -3,15 +3,16 @@ import { CONFIG } from './config.js';
 import { drawPortrait } from './render.js';
 import { anim } from './sprites.js';
 
-const { TEXTS, PLAYERS, POWERS, NET } = CONFIG;
+const { TEXTS, PLAYERS, POWERS, NET, COOP } = CONFIG;
 const $ = (id) => document.getElementById(id);
 const screens = {
   boot: $('screen-boot'), menu: $('screen-menu'), pause: $('screen-pause'), over: $('screen-over'), sound: $('screen-sound'),
   online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
+  card: $('screen-card'), cards: $('screen-cards'),
 };
 const POWER_ICON = { smash: '🔥', curve: '🌀', freeze: '❄️' };
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
-const STORE_KEY = 'pingpow.who', HINT_KEY = 'pingpow.hint', COOP_KEY = 'pingpow.coop.';
+const STORE_KEY = 'pingpow.who', HINT_KEY = 'pingpow.hint', COOP_KEY = 'pingpow.coop.', CARDS_KEY = 'pingpow.cards';
 let toastTimer = 0, noticeTimer = 0, soundBack = 'menu', hostBack = 'online', coopKind = null;
 
 export const fill = (tpl, nome) => tpl.replace('{nome}', nome);
@@ -31,8 +32,65 @@ export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.bes
 function coopInfo() {
   for (const b of document.querySelectorAll('[data-coop]')) {
     const st = loadCoopStats(b.dataset.coop);
-    b.querySelector('small').textContent = TEXTS.rallyInfo.replace('{n}', st.best).replace('{h}', st.hearts);
+    b.querySelector('small').textContent = TEXTS.coopInfo[b.dataset.coop].replace('{n}', st.best).replace('{h}', st.hearts);
   }
+  $('btn-cards').textContent = TEXTS.myCards.replace('{n}', loadCards().length);
+}
+
+// Cartas escritas no jogo ({ t: texto, w: personagem de quem escreveu }), só neste celular.
+export function loadCards() {
+  try {
+    const v = JSON.parse(load(CARDS_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((c) => c && typeof c.t === 'string' && c.t.trim()).slice(0, COOP.letters.maxCards) : [];
+  } catch { return []; }
+}
+const saveCards = (list) => save(CARDS_KEY, JSON.stringify(list));
+
+// Tela "Nossas cartas": escrever, ver e apagar.
+function initCards() {
+  const input = $('card-input'), list = $('card-list');
+  input.placeholder = TEXTS.cardPlaceholder;
+  input.maxLength = COOP.letters.maxLen;
+  const render = () => {
+    const cards = loadCards();
+    list.replaceChildren(...cards.map((c, i) => {
+      const row = document.createElement('div'), txt = document.createElement('p'), del = document.createElement('button');
+      row.className = 'card-row';
+      txt.textContent = c.t;
+      if (PLAYERS[c.w]) { const by = document.createElement('small'); by.textContent = TEXTS.cardBy.replace('{nome}', PLAYERS[c.w].name); txt.appendChild(by); }
+      del.className = 'icon'; del.textContent = '✕'; del.setAttribute('aria-label', 'Apagar');
+      del.onclick = () => { const all = loadCards(); all.splice(i, 1); saveCards(all); render(); };
+      row.append(txt, del);
+      return row;
+    }));
+    if (!cards.length) { const p = document.createElement('p'); p.className = 'label'; p.textContent = TEXTS.noCards; list.appendChild(p); }
+  };
+  const add = () => {
+    const t = input.value.replace(/\s+/g, ' ').trim().slice(0, COOP.letters.maxLen);
+    if (!t) return;
+    const cards = loadCards();
+    if (cards.length >= COOP.letters.maxCards) { notice(TEXTS.cardsFull); return; }
+    cards.push({ t, w: getWho() });
+    saveCards(cards);
+    input.value = '';
+    input.blur();
+    render();
+  };
+  $('btn-cards').onclick = () => { render(); show('cards'); };
+  $('btn-card-add').onclick = add;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  $('btn-cards-back').onclick = () => { coopInfo(); show('coop'); };
+}
+
+// Carta aberta: no mesmo celular aparece duas vezes, uma girada pra quem está do outro lado.
+export function showCard(text, title, local) {
+  for (const id of ['card-1', 'card-2']) {
+    const el = $(id);
+    el.querySelector('.card-from').textContent = title;
+    el.querySelector('.card-text').textContent = text;
+  }
+  $('card-2').hidden = !local;
+  show('card');
 }
 
 // true só na primeira partida (mostra a dica de arrastar o dedo).
@@ -130,6 +188,7 @@ export function initUI(h) {
   press('btn-rematch', h.rematch);
   press('power-0', () => h.power(0));
   press('power-1', () => h.power(1));
+  press('btn-card-go', h.closeCard);
   // O click que o navegador ainda gera ao soltar esse dedo não pode cair num botão da tela que abriu.
   const release = (e) => { if (e.pointerId === pressId) { pressId = null; pressAt = performance.now(); } };
   addEventListener('pointerup', release, true);
@@ -149,6 +208,7 @@ export function initUI(h) {
   $('update').onclick = () => h.update();
   initOnline(h);
   initCoop(h);
+  initCards();
   addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('button')) h.click(); });
 }
 
@@ -294,8 +354,9 @@ export function setHud(m, visible) {
 // co: { best, hearts } do Modo Conexão (o placar é a sequência das duas juntas).
 export function updateHud(m, pw, cpu = [false, false], co = null) {
   if (m.coop) {
-    const n = String(m.rally);
-    const info = TEXTS.coopHud.replace('{h}', co ? co.hearts : 0).replace('{n}', Math.max(co ? co.best : 0, m.rally));
+    const letters = m.coop.kind === 'letters', h = co ? co.hearts : 0;
+    const n = String(letters ? m.coop.score : m.rally);
+    const info = letters ? TEXTS.lettersHud.replace('{h}', h) : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
     for (const s of [0, 1]) {
       const sc = $('score-' + s), nm = $('name-' + s);
       if (sc.textContent !== n) sc.textContent = n;

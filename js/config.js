@@ -2,8 +2,8 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.4.1',
-  VERSION_LABEL: 'v0.4 Conexão',
+  VERSION: '0.5.0',
+  VERSION_LABEL: 'v0.5 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
@@ -37,7 +37,7 @@ export const CONFIG = {
     errorSpeedExp: 2.2,    // erro × (velocidade/inicial)^exp — bola rápida engana mais (2,2 mantém o erro na velocidade máxima de antes)
     rubber: 0.12,          // erro ±12% por ponto de vantagem (até 3): partidas mais disputadas
     demoLevel: 'easy',     // CPU × CPU no fundo do menu
-    coop: { speed: 0.95, errorPx: 5, delay: 0.08, aim: 0, aimMax: 0, miss: 0.02 }, // testes do Modo Conexão (?debug=1&bot=…&coop=…)
+    coop: { speed: 0.95, errorPx: 5, delay: 0.08, aim: 0.9, aimMax: 0.7, miss: 0.02 }, // testes do Modo Conexão: mira nos objetos da mesa
   },
   // Modo Conexão (cooperativo): as duas contra o jogo. Sem poderes e sem ponto contra a outra:
   // a bola que cai zera a sequência e sai de novo (saca quem deixou cair).
@@ -48,6 +48,21 @@ export const CONFIG = {
       heartEvery: 5,                             // um coração aparece na mesa a cada N rebatidas
       bonusEvery: 20, bonusHearts: 5,            // bônus a cada N rebatidas: +N corações
       maxTableHearts: 24,                        // corações desenhados na mesa ao mesmo tempo
+    },
+    letters: {      // "Cartas que atravessam a distância"
+      ball: { start: 210, up: 1.015, max: 420 },
+      radius: 14,     // a bola abre o envelope se o centro dela passar a menos disso do centro dele (px)
+      afterCard: 0.8, // s depois de fechar a carta, antes do saque
+      hearts: 1,      // corações por carta aberta
+      maxLen: 140, maxCards: 40, // cartas escritas no jogo (ficam só no celular)
+      // Perguntas da cliente. Mensagem íntima não vai aqui (o repositório é público): escrevam em "Nossas cartas".
+      cards: [
+        'Uma coisa que amo em você...',
+        'Uma lembrança nossa que guardo com carinho...',
+        'Um lugar que ainda quero conhecer com você...',
+        'O que eu mais gosto quando estamos juntas...',
+        'Uma coisa que quero fazer no nosso próximo encontro...',
+      ],
     },
   },
   FX: {
@@ -109,10 +124,17 @@ export const CONFIG = {
     paused: 'Pausado', resume: 'Continuar', menu: 'Menu', rematch: 'Revanche',
     rotate: 'Gire o celular 📱',
     coop: 'Conexão 💞', coopSub: 'Vocês duas contra o jogo: ou vencem juntas, ou tentam de novo.',
-    coopNames: { rally: 'Não deixa cair!' },
-    rallyInfo: 'Recorde: {n} · ❤️ {h}',
+    coopNames: { rally: 'Não deixa cair!', letters: 'Cartas que atravessam a distância' },
+    coopInfo: { rally: 'Recorde: {n} · ❤️ {h}', letters: '{n} cartas abertas · ❤️ {h}' },
     coopHere: '📱 Neste celular', coopHost: '🌐 Online: criar sala', roomMode: 'Modo: {modo}',
     coopHud: '❤️ {h} · recorde {n}',
+    lettersHud: '💌 cartas · ❤️ {h}',
+    cardTitle: '💌 Uma carta pra vocês', cardFrom: '💌 Carta de {nome}',
+    cardHint: 'Cada uma responde em voz alta. Depois, toquem em Continuar.', cardGo: 'Continuar 💕',
+    myCards: '✍️ Nossas cartas ({n})', cardsTitle: 'Nossas cartas 💌',
+    cardsSub: 'Escrevam perguntas ou mensagens: elas aparecem nos envelopes. Ficam só neste celular.',
+    cardPlaceholder: 'Ex.: Qual foi o nosso dia mais feliz?', addCard: 'Guardar carta 💌', noCards: 'Nenhuma carta ainda.',
+    cardsFull: 'Já tem cartas demais: apague alguma.', cardBy: 'por {nome}',
     drop: 'Caiu! Sequência de {n}', dropZero: 'Caiu!', newRecord: 'Novo recorde: {n}! 🎉',
     bonus: 'Bônus! +{n} ❤️',
     install: 'Para jogar em tela cheia: Compartilhar → Adicionar à Tela de Início',

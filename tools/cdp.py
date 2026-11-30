@@ -4,6 +4,8 @@
 # Passos: ["wait",s] ["until","expr js",timeout] ["expect","expr js","descrição"] ["eval","expr"]
 #         ["tap",x,y] ["tapsel","seletor"] ["drag","seletor",de,ate] ["shot","nome"] ["reload"]
 #         ["tapsel","seletor",[x,y]] (toca com outro dedo parado em x,y: a outra jogadora arrastando)
+#         ["tapuntil",x,y,"expr js",timeout] (toca de novo a cada 2,5 s até a expressão dar true: com a máquina
+#         carregada, o primeiro toque às vezes se perde)
 #         ["save","expr js","arquivo"] (grava o valor) · ["typefile","seletor","arquivo",timeout] (espera o arquivo e digita)
 #         ["sh","comando"] (roda no shell, ex.: derrubar o servidor pra testar o offline)
 #         ["cdp","Metodo.doDevTools",{params}] (ex.: ["cdp","Network.emulateNetworkConditions",{"offline":true,...}])
@@ -124,6 +126,14 @@ try:
                 for i in range(1, 9): call('Input.dispatchTouchEvent', type='touchMove', touchPoints=[{'x': x0 + w * (st[2] + (st[3] - st[2]) * i / 8), 'y': y0}])
                 call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[]); time.sleep(0.15)
             elif k == 'tap': tap(st[1], st[2])
+            elif k == 'tapuntil':
+                t0 = time.time(); okv = False
+                while time.time() - t0 < st[4] and not okv:
+                    tap(st[1], st[2]); t1 = time.time()
+                    while time.time() - t1 < 2.5 and not okv:
+                        okv = bool(js(st[3])); time.sleep(0.2)
+                print('tapuntil', round(time.time() - t0, 1), 's' if okv else 's TIMEOUT: ' + st[3])
+                if not okv: failed = True
             elif k == 'tapsel':
                 x, y = js(f"(()=>{{const e=document.querySelector({json.dumps(st[1])});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]}})()")
                 tap(x, y, st[2] if len(st) > 2 else None)
