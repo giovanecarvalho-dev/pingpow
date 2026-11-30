@@ -148,6 +148,24 @@ def t_sintonia(base):
     record('Conexão: Nossa Sintonia (objetos, barra, nível completo e próximo)', t0, ok, text)
 
 
+# Níveis 3 a 5: missões com assistência (nível 3), obstáculo e tempo (nível 4); acabou o tempo, tenta de novo o mesmo nível.
+def t_missions(base):
+    t0 = time.time()
+    ok, text = browser('missions', base + '/?debug=1&bot=easy&coop=sintonia&lvl=3', [
+        ['until', 'document.getElementById("version").textContent.length > 0', 20],
+        ['until', COOP + ' && ' + COOP + '.state === "PLAYING"', 10],
+        ['until', COOP + '.mission >= 1', 120],                       # 1ª missão (corações sem deixar cair)
+        ['until', vis('screen-over'), 150],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("Nível completo")', 'missões do nível 3 cumpridas'],
+        ['until', COOP + '.level === 4 && ' + COOP + '.state === "PLAYING"', 15],
+        ['expect', COOP + '.blocks === 1 && ' + COOP + '.time > 50', 'nível 4 com obstáculo e tempo'],
+        ['eval', 'gameDebug.time(1)'], ['until', vis('screen-over'), 10],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("tempo")', 'acabou o tempo'],
+        ['until', COOP + '.level === 4 && ' + COOP + '.state === "PLAYING"', 15],   # tenta de novo o mesmo nível
+        ['expect', COOP + '.best >= 4', 'nível 4 continua liberado']])
+    record('Conexão: níveis 3 a 5 (missões, assistência, obstáculo, tempo e tentar de novo)', t0, ok, text)
+
+
 # Nossa Sintonia online: o nível vai junto na sala; as duas completam e passam pro próximo (as duas confirmam).
 def t_sintonia_online(base):
     t0 = time.time()
@@ -171,6 +189,32 @@ def t_sintonia_online(base):
         fg = ex.submit(browser, 'sintonia-guest', base + '/?debug=1&bot=easy&online=1', guest)
         (okh, th), (okg, tg) = fh.result(), fg.result()
     record('Conexão online: Nossa Sintonia (nível completo nas duas e próximo nível)', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
+# Nível 5 online: a convidada vê os obstáculos, o tempo e a cor de quem pega cada objeto (assistência).
+def t_missions_online(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-missions.txt')
+    host = BOOT + [
+        ['eval', 'localStorage.setItem("pingpow.coop.best.sintonia", "5")'],
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="sintonia"]'], ['wait', 0.4],
+        ['tapsel', '[data-lvl="5"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45], ['expect', COOP + '.level === 5 && ' + COOP + '.blocks === 2', 'host no nível 5'],
+        ['until', vis('notice'), 60]]
+    guest = BOOT + [
+        ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45], ['wait', 2],
+        ['expect', COOP + '.level === 5 && ' + COOP + '.blocks === 2', 'convidada vê os 2 obstáculos'],
+        ['expect', COOP + '.time > 100 && ' + COOP + '.owners >= 3', 'convidada vê o tempo e a cor de cada objeto'],
+        ['expect', '/⏱/.test(document.getElementById("name-0").textContent)', 'tempo no HUD'],
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1]]
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'missions-host', base + '/?debug=1&bot=easy&online=1', host)
+        fg = ex.submit(browser, 'missions-guest', base + '/?debug=1&bot=easy&online=1', guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('Conexão online: nível 5 (obstáculos, tempo e assistência na convidada)', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
 # Conexão online ("Cartas"): quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar.
@@ -258,7 +302,7 @@ def t_sprites():
     proj = copy_project('proj-sprites')
     code, text = run([PY, 'tools/fake_sprites.py', os.path.join(proj, 'assets', 'sprites')])
     code2, text2 = run([PY, 'tools/sprites.py', proj])
-    if code or code2 or '27 de 27' not in text2:
+    if code or code2 or '28 de 28' not in text2:
         record('sprites (provisórios)', t0, False, text + text2); return
     port = free_port(); srv = serve(proj, port)
     try:
@@ -319,8 +363,8 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base), lambda: t_sintonia(base)]
-    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base), lambda: t_sintonia_online(base)]
+    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base), lambda: t_letters(base), lambda: t_sintonia(base), lambda: t_missions(base)]
+    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base), lambda: t_sintonia_online(base), lambda: t_missions_online(base)]
     else: print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:
         import PIL  # noqa: F401
@@ -328,7 +372,7 @@ def main():
     except ImportError:
         print('⚠️  sem Pillow (pip install pillow): teste de sprites pulado', flush=True)
     try:
-        with ThreadPoolExecutor(6) as ex:  # no máximo ~8 Chromes juntos (os testes online abrem 2)
+        with ThreadPoolExecutor(4) as ex:  # no máximo ~6 Chromes juntos (os testes online abrem 2): mais que isso, a máquina engasga
             for f in [ex.submit(j) for j in jobs]: f.result()
     finally:
         srv.kill()

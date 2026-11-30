@@ -3,7 +3,7 @@
 // o lado 0 da réplica é ela (lado 1 no host). Ela não simula a partida, só interpola o que chega.
 import { CONFIG } from './config.js';
 import { createBall, createPaddle, clamp } from './physics.js';
-import { createCoop } from './coop.js';
+import { createCoop, BLOCK } from './coop.js';
 
 const { WORLD: { w: W, h: H }, NET, RULES } = CONFIG;
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -20,8 +20,16 @@ export function snapshot(g, ts, slow) {
     b: [r1(b.x), r1(b.y), r1(b.z), r1(b.vx), r1(b.vy), r1(b.speed), b.smash ? 1 : 0, b.curve],
     p: m.paddles.map((p) => [r1(p.x), r1(p.vx), r2(p.swing), r2(p.frozen), p.armed || 0]),
     bar: g.pw.bar, st: g.pw.stored,
-    ...(m.coop ? { cs: m.coop.score, ob: m.coop.objs.map((o) => [o.k, r1(o.x), r1(o.y), o.n]) } : {}),
+    ...(m.coop ? coopSnap(m.coop) : {}),
   };
+}
+
+// Modo Conexão: placar, objetos (com cadeado e dona), missão, tempo e obstáculos.
+function coopSnap(c) {
+  const o = { cs: c.score, ob: c.objs.map((ob) => [ob.k, r1(ob.x), r1(ob.y), ob.n, ob.p]) };
+  if (c.missions || c.time) o.co = [c.mi, c.mp.k, c.mp.a, c.mp.b, r1(c.time)];
+  if (c.blocks.length) o.bl = c.blocks.map((k) => [k.x, k.y]);
+  return o;
 }
 
 // Evento da partida pra mandar: hora do passo e, nos rebotes, onde a bola estava (vira quadro-chave).
@@ -99,7 +107,13 @@ export function updateReplica(R, now) {
   if (m.coop) { // Modo Conexão: placar do desafio e objetos da mesa (espelhados)
     m.coop.streak = a.ra;
     m.coop.score = a.cs || 0;
-    m.coop.objs = (a.ob || []).map(([k, x, y, n]) => ({ k, x: W - x, y: H - y, n: n || 0 }));
+    m.coop.objs = (a.ob || []).map(([k, x, y, n, p]) => ({ k, x: W - x, y: H - y, n: n || 0, p: p == null ? -1 : flip(p) }));
+    if (a.co) { // lados trocados: as estrelas "a" (lado 0) do host são as "b" dela
+      m.coop.mi = a.co[0];
+      m.coop.mp = { k: a.co[1], a: a.co[3], b: a.co[2], w: -1 };
+      m.coop.time = a.co[4];
+    }
+    m.coop.blocks = (a.bl || []).map(([x, y]) => ({ x: W - x, y: H - y, ...BLOCK }));
   }
 
   const ball = m.ball, ba = a.b, [x, y] = ballAt(R, rt);

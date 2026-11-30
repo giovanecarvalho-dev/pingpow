@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { drawPortrait } from './render.js';
 import { anim } from './sprites.js';
+import { progressOf } from './coop.js';
 
 const { TEXTS, PLAYERS, POWERS, NET, COOP } = CONFIG;
 const $ = (id) => document.getElementById(id);
@@ -386,9 +387,9 @@ export function updateHud(m, pw, cpu = [false, false], co = null) {
     const c = m.coop, h = co ? co.hearts : 0;
     const n = String(c.kind === 'letters' ? c.score : m.rally);
     const info = c.kind === 'letters' ? TEXTS.lettersHud.replace('{h}', h)
-      : c.kind === 'sintonia' ? TEXTS.levelHud.replace('{n}', c.level).replace('{h}', h)
+      : c.kind === 'sintonia' ? sintoniaInfo(c, h)
         : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
-    const wd = c.goal ? Math.round(Math.min(1, c.score / c.goal) * 100) + '%' : '0%'; // barra de sintonia
+    const wd = Math.round(progressOf(c) * 100) + '%'; // barra de sintonia (pontos ou missões)
     for (const s of [0, 1]) {
       const sc = $('score-' + s), nm = $('name-' + s), bi = $('bar-' + s);
       if (sc.textContent !== n) sc.textContent = n;
@@ -449,6 +450,14 @@ export function showOver(m, name) {
   $('btn-rematch').disabled = false;
   $('btn-rematch').textContent = TEXTS.rematch;
   show('over');
+}
+
+// Linha do HUD na Sintonia: nível (níveis 1 e 2) ou tempo + progresso da missão (3 a 5).
+function sintoniaInfo(c, h) {
+  if (!c.missions) return TEXTS.levelHud.replace('{n}', c.level).replace('{h}', h);
+  const ms = c.missions[c.mi], time = c.time > 0 ? TEXTS.timeHud.replace('{s}', Math.ceil(c.time)) : '';
+  if (!ms) return time + '💖';
+  return time + TEXTS.missionHud[ms.t].replace(/\{n\}/g, ms.n).replace('{k}', c.mp.k).replace('{a}', c.mp.a).replace('{b}', c.mp.b);
 }
 
 // Fim de nível do Modo Conexão: as duas juntas no retrato.

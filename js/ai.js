@@ -41,11 +41,13 @@ function chooseAim(ai, m, hitX) {
   return best;
 }
 
-// Modo Conexão: mira no objeto da mesa (testa pontos da raquete e fica com o que passa mais perto dele).
+// Modo Conexão: mira num objeto da mesa que ela pode pegar (aberto e, na assistência, da cor dela).
+// Testa pontos da raquete e fica com o que passa mais perto de algum.
 function coopAim(ai, m, hitX) {
-  const o = m.coop.objs[0];
-  if (!o) return 0; // sem objeto: devolve reto, pra parceira
-  const s = ai.side, b = m.ball, max = ai.cfg.aimMax, t = b.tune || {};
+  const s = ai.side;
+  const objs = m.coop.objs.filter((ob) => m.rally + 1 >= ob.n && !(ob.p >= 0 && ob.p !== s));
+  if (!objs.length) return 0; // nada pra ela: devolve reto, pra parceira
+  const b = m.ball, max = ai.cfg.aimMax, t = b.tune || {};
   const speed = Math.min(b.speed * (t.up || BALL.speedUp), t.max || BALL.maxSpeed);
   const from = { x: hitX, y: PADDLE_Y[s], vx: 0, vy: 0 };
   let best = 0, bestD = Infinity;
@@ -53,8 +55,10 @@ function coopAim(ai, m, hitX) {
     const off = (i / 4) * max, ang = off * PADDLE.maxBounceDeg * DEG;
     from.vx = Math.sin(ang) * speed;
     from.vy = (s === 0 ? -1 : 1) * Math.cos(ang) * speed;
-    const d = Math.abs(predictX(from, o.y) - o.x);
-    if (d < bestD) { bestD = d; best = off; }
+    for (const o of objs) {
+      const d = Math.abs(predictX(from, o.y) - o.x);
+      if (d < bestD) { bestD = d; best = off; }
+    }
   }
   return best;
 }

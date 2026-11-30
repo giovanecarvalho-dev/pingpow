@@ -41,6 +41,9 @@ function startFlight(b, from) {
   b.bounced = false;
 }
 
+// Recomeça o voo na direção em que a bola está indo (depois de bater num obstáculo do Modo Conexão).
+export function restartFlight(b) { startFlight(b, b.vy < 0 ? 0 : 1); }
+
 function updateHeight(b, ev) {
   const span = b.ty - b.y0, a = FX.bounceAt;
   const u = span ? (b.y - b.y0) / span : 1;

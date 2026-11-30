@@ -2,8 +2,8 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.6.0',
-  VERSION_LABEL: 'v0.6 Conexão',
+  VERSION: '0.7.0',
+  VERSION_LABEL: 'v0.7 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
@@ -71,13 +71,30 @@ export const CONFIG = {
       respawn: 1.2,     // s pra aparecer outro objeto depois de pegar um
       maxLetters: 2,    // cartas por nível
       levelHearts: 10,  // corações ao completar um nível
-      // goal: pontos pra encher a barra · objs: objetos na mesa · radius: distância pra pegar (px)
+      // goal: pontos pra encher a barra · objs: objetos na mesa · radius: distância pra pegar (px; uma ou por tipo)
       // lock: rebatidas seguidas pra abrir cada tipo · move: quanto o objeto anda pros lados (px)
+      // assist: cada objeto é de uma (uma prepara, a outra acerta) · obstacles: caixinhas que rebatem a bola
+      // time: segundos pro nível (acabou, tenta de novo) · missions: objetivos no lugar da barra de pontos
+      //   hearts: n corações sem deixar cair · stars: n estrelas de cada uma · alternate: n objetos alternando
+      //   quem pega · streak: pegar um objeto depois de n rebatidas seguidas
       levels: [
         { name: 'Primeiros encontros', goal: 70, objs: 3, radius: 16, ball: { start: 190, up: 1.01, max: 330 },
           kinds: { heart: 5, flower: 3, star: 2, letter: 1 }, lock: { star: 3 } },
         { name: 'Sintonia', goal: 110, objs: 4, radius: 13, move: 26, ball: { start: 205, up: 1.015, max: 400 },
           kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { heart: 3, flower: 3, star: 5, plane: 5, letter: 3 } },
+        // Alvos da "Uma só missão": grande 10, médio 20, pequeno 30, especial 50.
+        { name: 'Cumplicidade', objs: 4, assist: true, ball: { start: 215, up: 1.015, max: 440 },
+          radius: { heart: 16, flower: 13, star: 10, plane: 12, letter: 14 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
+          kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { plane: 4 },
+          missions: [{ t: 'hearts', n: 3 }, { t: 'stars', n: 2 }] },
+        { name: 'Conexão', objs: 4, move: 20, obstacles: 1, time: 100, ball: { start: 225, up: 1.015, max: 470 },
+          radius: { heart: 14, flower: 12, star: 10, plane: 11, letter: 13 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
+          kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { star: 3, plane: 5 },
+          missions: [{ t: 'alternate', n: 5 }, { t: 'streak', n: 6 }] },
+        { name: 'Para sempre', objs: 5, assist: true, move: 24, obstacles: 2, time: 150, ball: { start: 240, up: 1.02, max: 530 },
+          radius: { heart: 13, flower: 12, star: 10, plane: 11, letter: 13 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
+          kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { flower: 3, star: 5, plane: 6 },
+          missions: [{ t: 'hearts', n: 3 }, { t: 'stars', n: 2 }, { t: 'alternate', n: 5 }, { t: 'streak', n: 6 }] },
       ],
     },
   },
@@ -147,6 +164,16 @@ export const CONFIG = {
     lockHint: '🔒 abre com {n} rebatidas seguidas',
     levelDone: 'Nível completo! 💕', levelNext: 'Próximo nível 💕', levelAgain: 'Jogar de novo 💕',
     levelReward: '+{h} ❤️ · {nome}', allDone: 'Vocês completaram todos os níveis! 💖',
+    missions: {
+      hearts: 'Acertem {n} corações sem deixar a bola cair',
+      stars: 'Cada uma acerta {n} estrelas',
+      alternate: 'Peguem {n} objetos alternando: uma, depois a outra',
+      streak: 'Peguem um objeto depois de {n} rebatidas seguidas',
+    },
+    missionHud: { hearts: '❤️ {k}/{n} sem cair', stars: '⭐ {a}/{n} e {b}/{n}', alternate: '{k}/{n} alternados', streak: '{n} seguidas + objeto' },
+    missionDone: 'Missão completa! 💕', missionLine: 'Missão {i}/{t}: {txt}', timeHud: '⏱ {s} · ',
+    assistHint: 'Cada objeto tem a cor de quem deve pegar: uma prepara, a outra acerta 💕',
+    timeUp: 'O tempo acabou 💔', tryAgain: 'Tentar de novo 💕', timeUpSub: 'Nível {n}: {nome}. O progresso de vocês continua salvo.',
     coopHere: '📱 Neste celular', coopHost: '🌐 Online: criar sala', roomMode: 'Modo: {modo}',
     coopHud: '❤️ {h} · recorde {n}',
     lettersHud: '💌 cartas · ❤️ {h}',

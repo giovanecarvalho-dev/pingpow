@@ -67,10 +67,10 @@ im.save(f'{D}/heart.png')
 im = Image.new('RGBA', (24, 24)); d = ImageDraw.Draw(im)
 d.rectangle([1, 5, 22, 19], fill=(255, 246, 234), outline=(90, 24, 64)); d.line([1, 5, 12, 13, 22, 5], fill=(255, 158, 196))
 im.save(f'{D}/envelope.png')
-for n, c in (('flower', (255, 79, 139)), ('star', (255, 210, 63)), ('plane', (200, 212, 255))):
+for n, c in (('flower', (255, 79, 139)), ('star', (255, 210, 63)), ('plane', (200, 212, 255)), ('obstacle', (199, 125, 255))):
     im = Image.new('RGBA', (24, 24)); d = ImageDraw.Draw(im)
     d.ellipse([3, 3, 20, 20], fill=c, outline=(58, 43, 107)); d.text((8, 6), n[0].upper(), fill=(58, 43, 107))
     im.save(f'{D}/{n}.png')
 im = Image.new('RGBA', (8, 8)); d = ImageDraw.Draw(im)
 d.rectangle([1, 3, 6, 7], fill=(255, 210, 63), outline=(59, 29, 46)); im.save(f'{D}/lock.png')
-print('27 sprites provisórios em', D)
+print('28 sprites provisórios em', D)

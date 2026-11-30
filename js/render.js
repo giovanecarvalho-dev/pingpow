@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { clamp } from './physics.js';
 import * as fx from './fx.js';
 import * as spr from './sprites.js';
-import { levelOf } from './coop.js';
+import { levelOf, radiusOf } from './coop.js';
 
 const { WORLD: { w: W, h: H }, TABLE: T, COLORS: C, PADDLE, BALL, PLAYERS, RULES, SPRITES } = CONFIG;
 const buf = document.createElement('canvas');
@@ -369,6 +369,19 @@ const OBJ_ART = {
 };
 const OBJ_SPRITE = { heart: 'heart', letter: 'envelope', flower: 'flower', star: 'star', plane: 'plane' };
 const lockImg = pixelArt(['.OOO.', '.O.O.', 'OOOOO', 'OYYYO', 'OYOYO', 'OOOOO'], { O: '#3b1d2e', Y: '#ffd23f' });
+// Obstáculo: caixinha de presente (11×8, em 2× = 22×16, o tamanho da colisão).
+const giftImg = pixelArt(['....O.O....', '...ORORO...', 'OOOOOROOOOO', 'OPPPPRPPPPO', 'OPPPPRPPPPO', 'OLLLLRLLLLO',
+  'OPPPPRPPPPO', 'OOOOOOOOOOO'], { O: '#3b1d2e', R: '#ffd23f', P: '#c77dff', L: '#d9a6ff' });
+
+function drawBlocks(blocks) {
+  const a = spr.anim('obstacle');
+  for (const k of blocks) {
+    g.fillStyle = C.shadow;
+    g.fillRect(Math.round(k.x - k.w / 2) + 3, Math.round(k.y - k.h / 2) + 4, k.w, k.h);
+    if (a) spr.drawAnim(g, a, 0, k.x, k.y);
+    else g.drawImage(giftImg, Math.round(k.x - 11), Math.round(k.y - 8), 22, 16);
+  }
+}
 
 // Anel pontilhado do tamanho da área em que a bola pega o objeto.
 function zone(x, y, r, color) {
@@ -382,13 +395,14 @@ function zone(x, y, r, color) {
 
 // Objetos do Modo Conexão na mesa: balançam, têm sombra e brilhinhos; travados ficam apagados com cadeado.
 function drawObjs(m, dt) {
-  const c = m.coop, lv = levelOf(c), r = lv ? lv.radius : CONFIG.COOP.letters.radius;
+  const c = m.coop, lv = levelOf(c);
   for (const o of c.objs) {
     const locked = m.rally < o.n || m.phase !== 'rally' && o.n > 0;
     const y = Math.round(o.y + Math.sin(time * 2.5 + o.x) * 1.5), x = Math.round(o.x);
-    g.fillStyle = C.shadow;
+    const own = o.p >= 0 ? PLAYERS[m.keys[o.p]].color : null; // assistência: a cor de quem deve pegar
+    g.fillStyle = own || C.shadow;
     g.fillRect(x - 9, Math.round(o.y) + 9, 18, 3);
-    if (!locked) zone(x, Math.round(o.y), r, 'rgba(255,255,255,.55)');
+    if (!locked) zone(x, Math.round(o.y), radiusOf(lv, o.k), own || 'rgba(255,255,255,.55)');
     g.globalAlpha = locked ? 0.45 : 1;
     const a = spr.anim(OBJ_SPRITE[o.k]), art = OBJ_ART[o.k];
     if (a) spr.drawAnim(g, a, 0, x, y);
@@ -441,6 +455,7 @@ export function draw(m, dt, over = false) {
   dimA = over ? Math.min(1, dimA + dt / CONFIG.FX.overFade) : 0;
   g.drawImage(bg, 0, 0);
   if (tableHearts.length) drawTableHearts(dt);
+  if (m && m.coop && m.coop.blocks.length) drawBlocks(m.coop.blocks);
   if (m && m.coop && m.coop.objs.length) drawObjs(m, dt);
   if (m) {
     const [p1, p2] = m.paddles;

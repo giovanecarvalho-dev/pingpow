@@ -1,36 +1,44 @@
 // Modo Conexão (cooperativo): as duas contra o jogo. Ninguém marca ponto contra a outra:
 // a bola que cai zera a sequência e sai de novo, com quem deixou cair sacando.
 // Desafios: 'rally' = "Não deixa cair!" · 'letters' = "Cartas que atravessam a distância" ·
-// 'sintonia' = "Nossa Sintonia" (níveis: os objetos da mesa enchem a barra de sintonia).
+// 'sintonia' = "Nossa Sintonia" (níveis: os objetos da mesa enchem a barra ou cumprem as missões).
 import { CONFIG } from './config.js';
-import { stepBall, stepPaddle, launchBall, placeServe } from './physics.js';
+import { stepBall, stepPaddle, launchBall, placeServe, restartFlight, clamp } from './physics.js';
 
-const { COOP, RULES, TABLE: T, DEBUG } = CONFIG;
+const { COOP, RULES, TABLE: T, BALL, DEBUG } = CONFIG;
 const NET_Y = T.y + T.h / 2;
+export const BLOCK = { w: 22, h: 16 }; // obstáculo (caixinha de presente)
 
 export const levelOf = (c) => (c.kind === 'sintonia' ? COOP.sintonia.levels[c.level - 1] : null);
+// Distância pra pegar cada tipo de objeto (o nível pode ter uma só ou uma por tipo).
+export const radiusOf = (lv, k) => (!lv ? COOP.letters.radius : typeof lv.radius === 'number' ? lv.radius : lv.radius[k] || 12);
 
-// objs: objetos na mesa ({ k: tipo, x, y, n: rebatidas seguidas pra abrir; bx/t/a: movimento })
-// score: placar do desafio (cartas abertas, pontos de sintonia) · goal: pontos pra completar o nível
+// objs: objetos na mesa ({ k: tipo, x, y, n: rebatidas seguidas pra abrir, p: de quem é (assistência); bx/t/a: movimento })
+// score: placar (cartas abertas, pontos) · goal: pontos pra completar · missions/mi/mp: missões, a atual e o progresso
+// time: segundos que faltam (0 = sem tempo) · blocks: obstáculos ({ x, y, w, h })
 export function createCoop(kind, level = 1) {
-  const c = { kind, level, tune: COOP[kind].ball, streak: 0, hearts: 0, score: 0, goal: 0, objs: [], wait: [], last: 0, letters: 0 };
+  const c = { kind, level, tune: COOP[kind].ball, streak: 0, hearts: 0, score: 0, goal: 0, objs: [], wait: [], last: 0,
+    letters: 0, missions: null, mi: 0, mp: { k: 0, a: 0, b: 0, w: -1 }, time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false };
   if (kind === 'letters') c.objs.push(newObj(c, 'letter'));
   if (kind === 'sintonia') {
-    const lv = levelOf(c);
+    const lv = levelOf(c), half = DEBUG ? 0.5 : 1; // ?debug=1: metade, pros testes
     c.tune = lv.ball;
-    c.goal = Math.round(lv.goal * (DEBUG ? 0.5 : 1)); // ?debug=1: metade, pros testes
+    c.time = lv.time || 0;
+    if (lv.missions) c.missions = lv.missions.map((ms) => ({ ...ms, n: Math.max(1, Math.ceil(ms.n * half)) }));
+    else c.goal = Math.round(lv.goal * half);
+    for (let i = 0; i < (lv.obstacles || 0); i++) c.blocks.push({ ...spot(c, 40), ...BLOCK });
     for (let i = 0; i < lv.objs; i++) c.objs.push(newObj(c));
   }
   return c;
 }
 
-// Lugar sorteado na mesa, longe das raquetes, da rede e dos outros objetos.
-function spot(c) {
+// Lugar sorteado na mesa, longe das raquetes, da rede, dos objetos e dos obstáculos.
+function spot(c, margin = 50) {
   let best = null, bestD = -1;
-  for (let i = 0; i < 12; i++) {
-    const x = Math.round(T.x + 24 + Math.random() * (T.w - 48)), y = Math.round(T.y + 50 + Math.random() * (T.h - 100));
-    if (Math.abs(y - NET_Y) < 18) continue;
-    const d = Math.min(99, ...c.objs.map((o) => Math.hypot(o.x - x, o.y - y)));
+  for (let i = 0; i < 14; i++) {
+    const x = Math.round(T.x + 24 + Math.random() * (T.w - 48)), y = Math.round(T.y + margin + Math.random() * (T.h - 2 * margin));
+    if (Math.abs(y - NET_Y) < 20) continue;
+    const d = Math.min(99, ...c.objs.map((o) => Math.hypot(o.x - x, o.y - y)), ...c.blocks.map((k) => Math.hypot(k.x - x, k.y - y) - 8));
     if (d > bestD) { best = { x, y }; bestD = d; }
     if (d > 44) break;
   }
@@ -50,7 +58,8 @@ function pickKind(c, lv) {
 function newObj(c, k) {
   const lv = levelOf(c);
   if (!k) k = pickKind(c, lv);
-  const o = { k, ...spot(c), n: (lv && lv.lock && lv.lock[k]) || 0 };
+  const o = { k, ...spot(c), n: (lv && lv.lock && lv.lock[k]) || 0, p: -1 };
+  if (lv && lv.assist) { o.p = c.owner; c.owner = 1 - c.owner; } // uma prepara, a outra acerta: os donos se alternam
   if (lv && lv.move) { // anda de um lado pro outro, sem sair da mesa
     o.bx = o.x; o.t = Math.random() * 6;
     o.a = Math.max(0, Math.min(lv.move, o.x - T.x - 14, T.x + T.w - 14 - o.x));
@@ -67,20 +76,60 @@ function updateObjs(c, dt) {
   }
 }
 
-// Nível completo: a barra encheu.
+// Bola nos obstáculos: rebate como numa parede.
+function hitBlocks(m, c) {
+  const b = m.ball, r = BALL.radius;
+  for (const k of c.blocks) {
+    const nx = clamp(b.x, k.x - k.w / 2, k.x + k.w / 2), ny = clamp(b.y, k.y - k.h / 2, k.y + k.h / 2);
+    if ((b.x - nx) ** 2 + (b.y - ny) ** 2 >= r * r) continue;
+    const px = k.w / 2 + r - Math.abs(b.x - k.x), py = k.h / 2 + r - Math.abs(b.y - k.y);
+    if (px < py) { b.x += (Math.sign(b.x - k.x) || 1) * px; b.vx = -b.vx; b.curve = -b.curve; }
+    else { b.y += (Math.sign(b.y - k.y) || 1) * py; b.vy = -b.vy; restartFlight(b); }
+    m.events.push({ type: 'wall', x: b.x, y: b.y });
+  }
+}
+
+// Progresso (0 a 1) do nível: barra de pontos ou missões (as feitas + o pedaço da atual).
+export function progressOf(c) {
+  if (!c.missions) return c.goal ? Math.min(1, c.score / c.goal) : 0;
+  const ms = c.missions[c.mi], p = c.mp;
+  if (!ms) return 1;
+  const part = ms.t === 'stars' ? (Math.min(p.a, ms.n) + Math.min(p.b, ms.n)) / (2 * ms.n) : ms.t === 'streak' ? 0 : Math.min(1, p.k / ms.n);
+  return (c.mi + part) / c.missions.length;
+}
+
 function levelDone(m, c) {
-  if (c.kind !== 'sintonia' || c.score < c.goal) return false;
-  c.score = c.goal;
+  const done = c.missions ? c.mi >= c.missions.length : c.goal && c.score >= c.goal;
+  if (c.kind !== 'sintonia' || !done) return false;
+  if (c.goal) c.score = c.goal;
   c.objs = []; c.wait = [];
+  c.won = true;
   m.phase = 'over';
   m.events.push({ type: 'levelup', level: c.level });
   return true;
 }
 
-// A bola passou por cima de um objeto aberto: pega. Retorna true se a jogada parou (carta ou nível completo).
+// Missões da "Uma só missão": corações sem deixar cair, estrelas de cada uma, objetos alternados, objeto depois de N seguidas.
+function missionStep(m, c, o) {
+  const ms = c.missions && c.missions[c.mi];
+  if (!ms) return;
+  const p = c.mp, who = c.last;
+  if (ms.t === 'hearts' && o.k === 'heart') p.k++;
+  else if (ms.t === 'stars' && o.k === 'star') { if (who === 0) p.a++; else p.b++; }
+  else if (ms.t === 'alternate') { p.k = p.w === who ? 1 : p.k + 1; p.w = who; }
+  else if (ms.t === 'streak' && m.rally >= ms.n) p.k = 1;
+  const done = ms.t === 'stars' ? p.a >= ms.n && p.b >= ms.n : ms.t === 'streak' ? p.k >= 1 : p.k >= ms.n;
+  if (!done) return;
+  c.mi++;
+  c.mp = { k: 0, a: 0, b: 0, w: -1 };
+  m.events.push({ type: 'mission', i: c.mi });
+}
+
+// A bola passou por cima de um objeto aberto (e, na assistência, de quem deve pegar): pega.
+// Retorna true se a jogada parou (carta ou nível completo).
 function touchObj(m, c) {
-  const b = m.ball, lv = levelOf(c), r = lv ? lv.radius : COOP.letters.radius;
-  const o = c.objs.find((ob) => m.rally >= ob.n && Math.hypot(b.x - ob.x, b.y - ob.y) < r);
+  const b = m.ball, lv = levelOf(c);
+  const o = c.objs.find((ob) => m.rally >= ob.n && (ob.p < 0 || ob.p === c.last) && Math.hypot(b.x - ob.x, b.y - ob.y) < radiusOf(lv, ob.k));
   if (!o) return false;
   c.objs = c.objs.filter((ob) => ob !== o);
   if (lv) c.wait.push(COOP.sintonia.respawn);
@@ -94,16 +143,27 @@ function touchObj(m, c) {
     m.timer = COOP.letters.afterCard; // conta depois que a carta fecha (o jogo fica parado nela)
     return true;
   }
-  const pts = COOP.sintonia.points[o.k] || 0;
+  const pts = ((lv && lv.points) || COOP.sintonia.points)[o.k] || 0;
   c.score += pts;
   m.events.push({ type: 'collect', k: o.k, side: c.last, x: o.x, y: o.y, pts });
+  missionStep(m, c, o);
   return levelDone(m, c);
 }
 
 export function updateCoop(m, dt) {
   const c = m.coop, cfg = COOP[c.kind];
   for (const p of m.paddles) stepPaddle(p, dt);
-  if (c.kind === 'sintonia' && m.phase !== 'over') updateObjs(c, dt);
+  if (m.phase === 'over') return;
+  if (c.kind === 'sintonia') updateObjs(c, dt);
+  if (c.time > 0) { // nível com tempo: acabou, tenta de novo
+    c.time = Math.max(0, c.time - dt);
+    if (c.time === 0) {
+      c.objs = []; c.wait = [];
+      m.phase = 'over';
+      m.events.push({ type: 'timeup', level: c.level });
+      return;
+    }
+  }
 
   if (m.phase === 'serve') {
     placeServe(m.ball, m.paddles[m.server]);
@@ -116,6 +176,7 @@ export function updateCoop(m, dt) {
   } else if (m.phase === 'rally') {
     const from = m.events.length, b = m.ball;
     const lost = stepBall(b, m.paddles, dt, m.events);
+    if (c.blocks.length) hitBlocks(m, c);
     for (let i = from, n = m.events.length; i < n; i++) {
       const e = m.events[i];
       if (e.type !== 'hit') continue;
@@ -130,6 +191,7 @@ export function updateCoop(m, dt) {
     if (lost >= 0) {
       m.events.push({ type: 'drop', side: lost, x: b.x, y: b.y, streak: m.rally });
       m.rally = c.streak = 0;
+      if (c.missions) { const t = (c.missions[c.mi] || {}).t; if (t === 'hearts' || t === 'alternate') c.mp = { k: 0, a: c.mp.a, b: c.mp.b, w: -1 }; }
       m.server = lost; // quem deixou cair saca
       m.phase = 'point';
       m.timer = COOP.dropPause;

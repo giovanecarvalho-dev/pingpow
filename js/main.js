@@ -24,6 +24,7 @@ const BOT = CONFIG.DEBUG ? PARAMS.get('bot') : null;
 const BOT_LEVEL = CONFIG.CPU[BOT] ? BOT : 'hard';
 // ?debug=1&bot=easy&coop=rally → as duas CPUs jogam um desafio do Modo Conexão.
 const BOT_COOP = BOT && COOP[PARAMS.get('coop')] ? PARAMS.get('coop') : null;
+const BOT_LVL = Math.max(1, Math.min(+PARAMS.get('lvl') || 1, COOP.sintonia.levels.length)); // &lvl=3: nível da Sintonia
 const PINK = C.hearts;
 
 // BOOT | MENU | PLAYING | PAUSED | GAME_OVER | NET_WAIT (online: reconectando) | CARD (carta aberta). POINT = fase da partida.
@@ -71,8 +72,9 @@ function startCoop(kind, lvl = 1) {
   beginMatch(newGame('local', [who, who === 'a' ? 'b' : 'a'], 'coop', BOT ? [0, 1] : [], kind, lvl));
 }
 
-// Nível seguinte da "Nossa Sintonia" (no último, repete).
-const nextLevel = (c) => Math.min(c.level + 1, COOP.sintonia.levels.length);
+// Nível seguinte da "Nossa Sintonia": venceu, o próximo (no último, repete); perdeu, o mesmo.
+const nextLevel = (c) => (c.won ? Math.min(c.level + 1, COOP.sintonia.levels.length) : c.level);
+const missionText = (ms) => TEXTS.missions[ms.t].replace('{n}', ms.n);
 
 function beginMatch(g) {
   game = g;
@@ -81,9 +83,11 @@ function beginMatch(g) {
   if (g.m.coop && g.m.coop.kind !== 'rally') resetCards(); // carta: desafio próprio e objeto 💌 da sintonia
   const lv = g.m.coop && levelOf(g.m.coop);
   if (lv) {
-    setTimeout(() => { if (game === g) ui.toast(TEXTS.levelStart.replace('{n}', g.m.coop.level).replace('{nome}', lv.name), 2.4, 'rally', TEXTS.levelGoal); }, 300);
+    const c = g.m.coop, goal = c.missions ? TEXTS.missionLine.replace('{i}', 1).replace('{t}', c.missions.length).replace('{txt}', missionText(c.missions[0])) : TEXTS.levelGoal;
+    setTimeout(() => { if (game === g) ui.toast(TEXTS.levelStart.replace('{n}', c.level).replace('{nome}', lv.name), 2.6, 'rally', goal); }, 300);
     const lock = lv.lock && Math.min(...Object.values(lv.lock));
-    if (lock) setTimeout(() => { if (game === g && state === 'PLAYING') ui.toast(TEXTS.lockHint.replace('{n}', lock), 2.2, 'rally'); }, 3000);
+    const hint = lv.assist ? TEXTS.assistHint : lock ? TEXTS.lockHint.replace('{n}', lock) : '';
+    if (hint) setTimeout(() => { if (game === g && state === 'PLAYING') ui.toast(hint, 2.6, 'rally'); }, 3200);
   }
   votes = [false, false];
   setSingleSide(g.m.mode !== 'local');
@@ -269,6 +273,30 @@ function onCollect(g, e, live) {
   ui.popScore(0); ui.popScore(1);
 }
 
+// Missão cumprida (níveis 3 a 5): comemora e mostra a próxima.
+function onMission(g, e, live) {
+  fx.burst(W / 2, CONFIG.WORLD.h / 2, 26, C.hearts, { heart: true, speed: [40, 140], life: [0.7, 1.3], size: [1, 2], grav: -30, drag: 2 });
+  if (!live) return;
+  const c = g.m.coop, next = c.missions[e.i];
+  if (next) ui.toast(TEXTS.missionDone, 2.4, 'rally', TEXTS.missionLine.replace('{i}', e.i + 1).replace('{t}', c.missions.length).replace('{txt}', missionText(next)));
+  sfx.point(true, false);
+}
+
+// Acabou o tempo: tenta de novo o mesmo nível (o que já liberaram e os corações continuam).
+function onTimeUp(g, e, live) {
+  fx.flash('#ff4f8b', 0.3);
+  if (!live) return;
+  state = 'GAME_OVER';
+  const c = g.m.coop;
+  if (hostCoop) hostCoop.lvl = c.level;
+  audio.music(null);
+  sfx.lose();
+  setTimeout(() => { if (state === 'GAME_OVER') audio.music('menu'); }, 2200);
+  ui.showCoopOver(g.m, TEXTS.timeUp, TEXTS.timeUpSub.replace('{n}', c.level).replace('{nome}', levelOf(c).name), TEXTS.tryAgain);
+  if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
+  if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
+}
+
 // Barra cheia: nível completo. Abre o próximo (guardado no celular) e dá corações.
 function onLevelUp(g, e, live) {
   fx.confetti(FX.confetti);
@@ -318,7 +346,7 @@ function openCard(text, by) {
   state = 'CARD';
   audio.duck(true); // música baixinha enquanto elas conversam
   ui.showCard(text, by && PLAYERS[by] ? ui.fill(TEXTS.cardFrom, PLAYERS[by].name) : TEXTS.cardTitle, game.m.mode === 'local');
-  if (BOT && !onlineGame()) setTimeout(() => closeCard(), 2000);
+  if (BOT) setTimeout(() => closeCard(), onlineGame() ? 6000 : 2000); // CPU de teste: continua sozinha (online, dá tempo da outra tocar)
 }
 
 // Continuar (vale pras duas no online, como a pausa).
@@ -396,6 +424,8 @@ function handleEvents(g, live) {
     else if (e.type === 'letter') onLetter(g, e, live);
     else if (e.type === 'collect') onCollect(g, e, live);
     else if (e.type === 'levelup') onLevelUp(g, e, live);
+    else if (e.type === 'mission') onMission(g, e, live);
+    else if (e.type === 'timeup') onTimeUp(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
   if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
@@ -604,9 +634,12 @@ initInput(toLogical, usePower);
 if (CONFIG.DEBUG) {
   window.gameDebug = {
     give: (side, p) => { if (game) game.pw.stored[side] = p; },
-    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, level: game.m.coop.level, ...coopStats } : null),
+    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, level: game.m.coop.level,
+      mission: game.m.coop.mi, blocks: game.m.coop.blocks.length, time: game.m.coop.time,
+      owners: game.m.coop.objs.filter((o) => o.p >= 0).length, ...coopStats } : null),
     ai: (side, cfg) => { const ai = game && game.ais[side]; if (ai) ai.cfg = { ...ai.cfg, ...cfg }; },
     cards: () => cardPool.length,
+    time: (s) => { if (game && game.m.coop) game.m.coop.time = s; },
   };
 }
 ui.initUI({
@@ -639,6 +672,6 @@ loadSprites().then((any) => { if (any) { refreshBackground(); ui.refreshPortrait
 // iOS pode suspender o áudio ao sair do app: retoma no próximo toque.
 addEventListener('pointerdown', audio.unlock);
 checkOrientation();
-if (BOT && !PARAMS.has('online')) { if (BOT_COOP) startCoop(BOT_COOP); else startMatch('cpu', BOT_LEVEL); }
+if (BOT && !PARAMS.has('online')) { if (BOT_COOP) startCoop(BOT_COOP, BOT_LVL); else startMatch('cpu', BOT_LEVEL); }
 last = performance.now();
 requestAnimationFrame(frame);
