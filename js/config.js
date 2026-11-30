@@ -2,8 +2,8 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.3.2',
-  VERSION_LABEL: 'v0.3 protótipo',
+  VERSION: '0.4.0',
+  VERSION_LABEL: 'v0.4 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
@@ -37,6 +37,18 @@ export const CONFIG = {
     errorSpeedExp: 2.2,    // erro × (velocidade/inicial)^exp — bola rápida engana mais (2,2 mantém o erro na velocidade máxima de antes)
     rubber: 0.12,          // erro ±12% por ponto de vantagem (até 3): partidas mais disputadas
     demoLevel: 'easy',     // CPU × CPU no fundo do menu
+    coop: { speed: 0.95, errorPx: 5, delay: 0.08, aim: 0, aimMax: 0, miss: 0.02 }, // testes do Modo Conexão (?debug=1&bot=…&coop=…)
+  },
+  // Modo Conexão (cooperativo): as duas contra o jogo. Sem poderes e sem ponto contra a outra:
+  // a bola que cai zera a sequência e sai de novo (saca quem deixou cair).
+  COOP: {
+    dropPause: 1.2, // s depois que a bola cai, antes do saque
+    rally: {        // "Não deixa cair!"
+      ball: { start: 220, up: 1.02, max: 560 }, // px/s: começa lenta e acelera 2% por rebatida
+      heartEvery: 5,                             // um coração aparece na mesa a cada N rebatidas
+      bonusEvery: 20, bonusHearts: 5,            // bônus a cada N rebatidas: +N corações
+      maxTableHearts: 24,                        // corações desenhados na mesa ao mesmo tempo
+    },
   },
   FX: {
     hitStop: 0.035, smashStop: 0.11, pointStop: 0.07, // pausas de impacto (s)
@@ -91,6 +103,13 @@ export const CONFIG = {
     serve: 'Saque: {nome}', point: 'Ponto de {nome}!',
     paused: 'Pausado', resume: 'Continuar', menu: 'Menu', rematch: 'Revanche',
     rotate: 'Gire o celular 📱',
+    coop: 'Conexão 💞', coopSub: 'Vocês duas contra o jogo: ou vencem juntas, ou tentam de novo.',
+    coopNames: { rally: 'Não deixa cair!' },
+    rallyInfo: 'Recorde: {n} · ❤️ {h}',
+    coopHere: '📱 Neste celular', coopHost: '🌐 Online: criar sala', roomMode: 'Modo: {modo}',
+    coopHud: '❤️ {h} · recorde {n}',
+    drop: 'Caiu! Sequência de {n}', dropZero: 'Caiu!', newRecord: 'Novo recorde: {n}! 🎉',
+    bonus: 'Bônus! +{n} ❤️',
     install: 'Para jogar em tela cheia: Compartilhar → Adicionar à Tela de Início',
     cpuName: 'CPU',
     matchPoint: 'MATCH POINT!',

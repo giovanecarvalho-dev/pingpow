@@ -25,6 +25,7 @@ def expected():
     for n in ('fire', 'curve', 'ice'):
         e[f'icon_{n}'] = {'size': (16, 16), 'anchor': 'center'}
     e['arena_bg'] = {'size': (270, 480), 'anchor': 'topleft'}
+    e['heart'] = {'size': (16, 16), 'anchor': 'center'}  # Modo Conexão: coração na mesa
     return e
 
 

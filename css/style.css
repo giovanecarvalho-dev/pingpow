@@ -79,6 +79,14 @@ h2 { margin: 0; font-size: 36px; text-shadow: 3px 3px 0 #000; }
 .big small { font-size: 18px; opacity: .85; }
 #btn-local { background: linear-gradient(#ff86ad, #e0457a); }
 #btn-cpu { background: linear-gradient(#6fdcf9, #2c9fcf); }
+/* Modo Conexão */
+#btn-coop { background: linear-gradient(#ffb3d9, #d63384); }
+.coop-pick { background: linear-gradient(#c77dff, #7b2cbf); }
+.coop-pick small { display: block; margin-top: 2px; }
+#coop-where .chip { background: linear-gradient(#ff9ec4, #c2185b); font-size: 20px; }
+.label.sub { max-width: min(300px, 84vw); margin-bottom: 6px; }
+#host-mode { color: var(--accent); font-size: 22px; }
+#hud.coop .bar { display: none; }
 #btn-rematch { background: linear-gradient(#ffe36e, #f2b705); color: #3a2600; text-shadow: none; }
 .chip {
   display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;

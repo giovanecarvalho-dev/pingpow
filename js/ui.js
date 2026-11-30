@@ -7,12 +7,12 @@ const { TEXTS, PLAYERS, POWERS, NET } = CONFIG;
 const $ = (id) => document.getElementById(id);
 const screens = {
   boot: $('screen-boot'), menu: $('screen-menu'), pause: $('screen-pause'), over: $('screen-over'), sound: $('screen-sound'),
-  online: $('screen-online'), host: $('screen-host'), join: $('screen-join'),
+  online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
 };
 const POWER_ICON = { smash: '🔥', curve: '🌀', freeze: '❄️' };
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
-const STORE_KEY = 'pingpow.who', HINT_KEY = 'pingpow.hint';
-let toastTimer = 0, noticeTimer = 0, soundBack = 'menu';
+const STORE_KEY = 'pingpow.who', HINT_KEY = 'pingpow.hint', COOP_KEY = 'pingpow.coop.';
+let toastTimer = 0, noticeTimer = 0, soundBack = 'menu', hostBack = 'online', coopKind = null;
 
 export const fill = (tpl, nome) => tpl.replace('{nome}', nome);
 export const playerName = (key) => PLAYERS[key].name;
@@ -21,6 +21,19 @@ function load(k) { try { return localStorage.getItem(k); } catch { return null; 
 function save(k, v) { try { localStorage.setItem(k, v); } catch { /* sem storage */ } }
 
 export function getWho() { const w = load(STORE_KEY); return w === 'b' ? 'b' : 'a'; }
+
+// Modo Conexão: recorde de cada desafio e corações das duas (somados em todos os desafios), guardados no celular.
+export function loadCoopStats(kind) {
+  return { best: +load(COOP_KEY + 'best.' + kind) || 0, hearts: +load(COOP_KEY + 'hearts') || 0 };
+}
+export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.best); save(COOP_KEY + 'hearts', st.hearts); }
+
+function coopInfo() {
+  for (const b of document.querySelectorAll('[data-coop]')) {
+    const st = loadCoopStats(b.dataset.coop);
+    b.querySelector('small').textContent = TEXTS.rallyInfo.replace('{n}', st.best).replace('{h}', st.hearts);
+  }
+}
 
 // true só na primeira partida (mostra a dica de arrastar o dedo).
 export function takeHint() { if (load(HINT_KEY)) return false; save(HINT_KEY, '1'); return true; }
@@ -135,7 +148,32 @@ export function initUI(h) {
   $('notice').onclick = () => { $('notice').hidden = true; };
   $('update').onclick = () => h.update();
   initOnline(h);
+  initCoop(h);
   addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('button')) h.click(); });
+}
+
+// Menu Conexão: escolhe o desafio e onde jogar (neste celular ou criando uma sala online).
+function initCoop(h) {
+  const where = $('coop-where');
+  $('btn-coop').onclick = () => { coopInfo(); show('coop'); };
+  document.querySelectorAll('[data-coop]').forEach((b) => {
+    b.querySelector('.nm').textContent = TEXTS.coopNames[b.dataset.coop];
+    b.onclick = () => {
+      const again = coopKind === b.dataset.coop && !where.hidden;
+      coopKind = b.dataset.coop;
+      b.after(where);
+      where.hidden = again;
+    };
+  });
+  $('btn-coop-here').onclick = () => h.coop(coopKind);
+  $('btn-coop-host').onclick = () => {
+    $('host-mode').textContent = TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind]);
+    $('host-mode').hidden = false;
+    hostBack = 'coop';
+    show('host');
+    h.onlineHost(coopKind);
+  };
+  $('btn-coop-back').onclick = () => show('menu');
 }
 
 // Menu Online: criar sala (mostra o código) ou entrar (digita o código).
@@ -144,6 +182,8 @@ function initOnline(h) {
   $('btn-online').onclick = () => show('online');
   $('btn-online-back').onclick = () => show('menu');
   $('btn-host').onclick = () => {
+    $('host-mode').hidden = true;
+    hostBack = 'online';
     $('room-code').textContent = '';
     $('btn-share').hidden = true;
     netStatus('host', TEXTS.connecting, 'wait');
@@ -176,7 +216,7 @@ function initOnline(h) {
   };
   go.onclick = submit;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-  $('btn-host-cancel').onclick = $('btn-join-cancel').onclick = () => { h.onlineCancel(); show('online'); };
+  $('btn-host-cancel').onclick = $('btn-join-cancel').onclick = () => { h.onlineCancel(); show(hostBack); hostBack = 'online'; };
   $('btn-net-menu').onclick = () => h.menu();
 }
 
@@ -232,6 +272,7 @@ export function setMuteIcon(muted) {
 export function show(name) {
   for (const [k, el] of Object.entries(screens)) el.hidden = k !== name;
   $('cpu-levels').hidden = true;
+  $('coop-where').hidden = true;
 }
 
 export function setHud(m, visible) {
@@ -239,6 +280,7 @@ export function setHud(m, visible) {
   hud.hidden = !visible;
   if (!m) return;
   hud.classList.toggle('local', m.mode === 'local');
+  hud.classList.toggle('coop', !!m.coop);
   $('net-ping').hidden = m.mode !== 'online';
   for (const s of [0, 1]) {
     const key = m.keys[s];
@@ -249,7 +291,19 @@ export function setHud(m, visible) {
 }
 
 // pw: estado dos poderes ({ bar:[n,n], stored:[p|null, p|null] }) ou null · cpu: [bool, bool] lados da CPU
-export function updateHud(m, pw, cpu = [false, false]) {
+// co: { best, hearts } do Modo Conexão (o placar é a sequência das duas juntas).
+export function updateHud(m, pw, cpu = [false, false], co = null) {
+  if (m.coop) {
+    const n = String(m.rally);
+    const info = TEXTS.coopHud.replace('{h}', co ? co.hearts : 0).replace('{n}', Math.max(co ? co.best : 0, m.rally));
+    for (const s of [0, 1]) {
+      const sc = $('score-' + s), nm = $('name-' + s);
+      if (sc.textContent !== n) sc.textContent = n;
+      if (nm.textContent !== info) nm.textContent = info;
+      $('power-' + s).hidden = true;
+    }
+    return;
+  }
   for (const s of [0, 1]) {
     const sc = $('score-' + s);
     if (sc.textContent !== String(m.score[s])) sc.textContent = m.score[s];

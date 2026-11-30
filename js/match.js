@@ -1,11 +1,13 @@
 // Regras, placar, saque e fluxo da partida.
 import { CONFIG } from './config.js';
-import { createBall, createPaddle, stepBall, stepPaddle, launchBall, PADDLE_Y } from './physics.js';
+import { createBall, createPaddle, stepBall, stepPaddle, launchBall, placeServe } from './physics.js';
+import { createCoop, updateCoop } from './coop.js';
 
-const { RULES, BALL, PADDLE } = CONFIG;
+const { RULES } = CONFIG;
 
-// mode: 'local' | 'cpu'. keys: [personagem da P1, personagem da P2]
-export function createMatch(mode, keys, level = 'normal') {
+// mode: 'local' | 'cpu' | 'online'. keys: [personagem da P1, personagem da P2]
+// coop: desafio do Modo Conexão ('rally') ou null (competitivo).
+export function createMatch(mode, keys, level = 'normal', coop = null) {
   const first = Math.random() < 0.5 ? 0 : 1;
   const m = {
     mode, keys, level,
@@ -16,15 +18,9 @@ export function createMatch(mode, keys, level = 'normal') {
     paddles: [createPaddle(0), createPaddle(1)],
     events: [], rally: 0,
   };
+  if (coop) { m.coop = createCoop(coop); m.ball.tune = m.coop.tune; }
   m.events.push({ type: 'serve', side: first, mp: -1 });
   return m;
-}
-
-function placeOnServer(m) {
-  const p = m.paddles[m.server];
-  m.ball.x = p.x;
-  m.ball.y = PADDLE_Y[m.server] + (m.server === 0 ? -1 : 1) * (PADDLE.h / 2 + BALL.radius + 6);
-  m.ball.vx = m.ball.vy = 0;
 }
 
 export function isWin(a, b) {
@@ -38,10 +34,11 @@ export function matchPointSide(m) {
 }
 
 export function updateMatch(m, dt) {
+  if (m.coop) { updateCoop(m, dt); return; }
   for (const p of m.paddles) stepPaddle(p, dt);
 
   if (m.phase === 'serve') {
-    placeOnServer(m);
+    placeServe(m.ball, m.paddles[m.server]);
     m.timer -= dt;
     if (m.timer <= 0) {
       launchBall(m.ball, m.server);

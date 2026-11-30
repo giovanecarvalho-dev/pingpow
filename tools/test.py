@@ -93,6 +93,50 @@ def t_local(base):
     record('2 Jogadoras: poderes, pausa e continuar com 2 dedos', t0, ok, text)
 
 
+# Modo Conexão, "Não deixa cair!": entra pelo menu, as CPUs jogam, a sequência sobe, a bola cai e volta.
+COOP = 'gameDebug.coop()'
+def t_coop(base):
+    t0 = time.time()
+    ok, text = browser('coop', base + '/?debug=1&bot=easy&online=1', BOOT + [  # online=1: a CPU não começa sozinha
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="rally"]'], ['wait', 0.3],
+        ['tapsel', '#btn-coop-here'], ['wait', 0.5],
+        ['expect', 'document.getElementById("hud").classList.contains("coop")', 'HUD do Conexão'],
+        ['until', COOP + '.streak >= 6', 40], ['expect', COOP + '.hearts >= 1', 'coração na mesa'],
+        ['expect', hid('power-0') + ' && ' + hid('power-1'), 'sem poderes'],
+        ['eval', 'gameDebug.ai(1, { miss: 1 })'], ['until', COOP + '.phase === "point"', 20],
+        ['expect', COOP + '.streak === 0 && ' + COOP + '.best >= 6', 'caiu: sequência zerou e o recorde ficou'],
+        ['eval', 'gameDebug.ai(1, { miss: 0.02 })'], ['until', COOP + '.streak >= 2', 20],
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 0.6], ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', '/Recorde: [1-9]/.test(document.querySelector("[data-coop=rally] small").textContent)', 'recorde no menu']])
+    record('Conexão: "Não deixa cair!" (sequência, coração, queda, recorde)', t0, ok, text)
+
+
+# Conexão online: quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar e vê a mesma sequência.
+def t_coop_online(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-coop.txt')
+    host = BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="rally"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['expect', vis('host-mode'), 'sala mostra o modo'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45], ['until', COOP + '.streak >= 6', 60],
+        ['until', vis('notice'), 60],
+        ['expect', 'document.getElementById("notice").textContent.includes("saiu")', 'aviso de que a outra saiu']]
+    guest = BOOT + [
+        ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45],
+        ['expect', 'document.getElementById("hud").classList.contains("coop")', 'convidada no Conexão'],
+        ['until', COOP + '.streak >= 6', 60], ['until', COOP + '.hearts >= 1', 20],
+        ['wait', 1], ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1],
+        ['expect', vis('screen-menu'), 'voltou ao menu']]
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'coop-host', base + '/?debug=1&bot=easy&online=1', host)
+        fg = ex.submit(browser, 'coop-guest', base + '/?debug=1&bot=easy&online=1', guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('Conexão online: sala do desafio, sequência e corações nas duas', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
 def t_online(base):
     t0 = time.time()
     code = os.path.join(TMP, 'code.txt')
@@ -145,12 +189,12 @@ def t_sprites():
     proj = copy_project('proj-sprites')
     code, text = run([PY, 'tools/fake_sprites.py', os.path.join(proj, 'assets', 'sprites')])
     code2, text2 = run([PY, 'tools/sprites.py', proj])
-    if code or code2 or '21 de 21' not in text2:
+    if code or code2 or '22 de 22' not in text2:
         record('sprites (provisórios)', t0, False, text + text2); return
     port = free_port(); srv = serve(proj, port)
     try:
         time.sleep(0.5)
-        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait'])
+        names = json.dumps(['a_back_idle', 'a_front_run', 'b_back_swing', 'b_win', 'ball', 'arena_bg', 'icon_fire', 'a_portrait', 'heart'])
         ok, text = browser('sprites', f'http://127.0.0.1:{port}/?debug=1&bot=easy', [
             ['wait', 3],
             ['expect', f'import("./js/sprites.js").then(s => {names}.every(n => s.anim(n)))', 'sprites carregados'],
@@ -206,8 +250,8 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline]
-    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base)]
+    jobs = [lambda: t_cpu(base), lambda: t_local(base), t_offline, lambda: t_coop(base)]
+    if internet(): jobs += [lambda: t_online(base), lambda: t_badcode(base), lambda: t_coop_online(base)]
     else: print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:
         import PIL  # noqa: F401
@@ -215,7 +259,7 @@ def main():
     except ImportError:
         print('⚠️  sem Pillow (pip install pillow): teste de sprites pulado', flush=True)
     try:
-        with ThreadPoolExecutor(len(jobs)) as ex:
+        with ThreadPoolExecutor(6) as ex:  # no máximo ~8 Chromes juntos (os testes online abrem 2)
             for f in [ex.submit(j) for j in jobs]: f.result()
     finally:
         srv.kill()

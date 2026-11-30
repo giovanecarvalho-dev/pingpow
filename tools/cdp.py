@@ -70,9 +70,11 @@ chrome = subprocess.Popen(['google-chrome', '--headless=new', '--disable-gpu', '
   f'--window-size={W},{H}', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 failed = False
 try:
-    for _ in range(50):
+    tabs = None
+    for _ in range(150):  # até 30 s: com vários Chromes abrindo juntos (test.py), ele demora pra subir
         try: tabs = json.load(urllib.request.urlopen(f'http://127.0.0.1:{PORT}/json')); break
         except Exception: time.sleep(0.2)
+    if tabs is None: raise RuntimeError('o Chrome não abriu o DevTools em 30 s')
     ws = WS([t for t in tabs if t['type'] == 'page'][0]['webSocketDebuggerUrl'])
     mid = [0]; logs = []
     def call(method, **params):

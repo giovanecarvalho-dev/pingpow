@@ -10,6 +10,9 @@ export const OUT_Y = [PADDLE_Y[0] + PADDLE.outMargin, PADDLE_Y[1] - PADDLE.outMa
 const PMIN = LEFT + 6, PMAX = RIGHT - 6;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// Velocidades da bola: o padrão do competitivo ou as de um desafio do Modo Conexão (ball.tune).
+const TUNE = { start: BALL.startSpeed, up: BALL.speedUp, max: BALL.maxSpeed };
+const tuneOf = (b) => b.tune || TUNE;
 
 export function createPaddle(side) {
   return { side, x: CENTER_X, y: PADDLE_Y[side], vx: 0, target: CENTER_X, speedMul: 1, frozen: 0, armed: null, swing: 0 };
@@ -56,11 +59,18 @@ function keepVertical(b) {
   }
 }
 
+// Bola parada na frente de quem saca.
+export function placeServe(b, p) {
+  b.x = p.x;
+  b.y = PADDLE_Y[p.side] + (p.side === 0 ? -1 : 1) * (PADDLE.h / 2 + BALL.radius + 6);
+  b.vx = b.vy = 0;
+}
+
 // Saque: sai em direção à adversária de quem saca.
 export function launchBall(b, server) {
   const ang = (Math.random() * 2 - 1) * RULES.serveMaxDeg * DEG;
   const dir = server === 0 ? -1 : 1;
-  b.speed = BALL.startSpeed;
+  b.speed = tuneOf(b).start;
   b.vx = Math.sin(ang) * b.speed;
   b.vy = dir * Math.cos(ang) * b.speed;
   b.curve = 0; b.smash = false;
@@ -72,8 +82,9 @@ function hit(b, p) {
   p.armed = null;
   const off = clamp((b.x - p.x) / (PADDLE.w / 2), -1, 1);
   const ang = off * PADDLE.maxBounceDeg * DEG;
-  let speed = Math.min(b.speed * BALL.speedUp, BALL.maxSpeed);
-  let cap = BALL.maxSpeed;
+  const t = tuneOf(b);
+  let speed = Math.min(b.speed * t.up, t.max);
+  let cap = t.max;
   b.smash = false; b.curve = 0;
   if (armed === 'smash') {
     cap = BALL.maxSpeed * POWERS.smashCapMult;

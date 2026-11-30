@@ -46,6 +46,31 @@ Arquivo que faltar não quebra nada: o jogo usa o desenho atual no lugar. Dá pr
 - A raquete é desenhada pelo jogo (é ela que vale pra colisão). A personagem pode segurar uma raquete pequena ou só esticar o braço.
 - Na arena, a mesa ocupa x 25–245 e y 80–400, então o que ficar atrás dela não aparece. As faixas que sobram em cima e embaixo da tela pegam a cor da primeira e da última linha da arena.
 
+## Modo Conexão: arte por desafio
+
+Na ordem em que os desafios vão ficando prontos. Tudo tem substituto desenhado pelo jogo, então dá pra ir mandando aos poucos.
+**Ferramenta:** GPT pra imagens paradas (objetos, ícones, cenários e tiles) e PixelLab pra animações das personagens.
+
+| Desafio | Arquivo | Tamanho | Onde fazer | O que é |
+|---|---|---|---|---|
+| Não deixa cair! | `heart.png` | 16×16 | GPT | coração que aparece na mesa (também é o objeto ❤️) |
+| Cartas | `envelope.png` | 16×16 | GPT | envelope fechado na mesa (também é o objeto 💌) |
+| Nossa Sintonia | `flower.png`, `star.png`, `plane.png` | 16×16 | GPT | objetos 🌷 flor, ⭐ estrela e ✈️ aviãozinho |
+| Nossa Sintonia | `lock.png` | 8×8 | GPT | cadeado do objeto que ainda não abriu |
+| Níveis 3 a 5 | `obstacle.png` | 16×16 | GPT | obstáculo na mesa (ex.: vasinho de flor ou caixa de presente) |
+| Distância não separa | `city_top.png`, `city_bottom.png` | 270×240 | GPT | a cidade de cada uma: a de cima e a de baixo da tela |
+| Distância não separa | `bridge.png`, `barrier.png` | 16×16 | GPT | tile da ponte e tile da barreira do meio (rio, nuvens…), que se repetem |
+| Distância não separa | `a_back_walk.png`, `b_back_walk.png` | 128×32 | PixelLab | de costas, andando pra frente (a de baixo indo pro meio) |
+| Distância não separa | `a_front_walk.png`, `b_front_walk.png` | 128×32 | PixelLab | de frente, andando (a de cima indo pro meio) |
+| Distância não separa | `hug.png` | 64×64 | GPT | as duas se abraçando, no encontro do final (use os retratos como referência) |
+
+**GPT (imagem parada):**
+1. Peça uma coisa por imagem: *"pixel art 16x16 de um coração fofo, fundo transparente, um objeto só, centralizado, contorno escuro, sem anti-aliasing, paleta rosa, lilás e dourado"*. Pra cenário: *"pixel art 270x240, vista de cima, de uma cidade à noite com luzinhas, paleta rosa, lilás e dourado"*.
+2. O GPT entrega a imagem grande (~1024 px). Salve o PNG original em `referencias/arte/` com o nome da tabela (ex.: `heart.png`): eu reduzo pro tamanho certo, pixel por pixel, e coloco aqui.
+3. Mantenha a paleta e o contorno iguais em todos os objetos (dá pra mandar uma imagem anterior como referência).
+
+**PixelLab (animação):** parta da mesma personagem das outras animações (a pose base com a foto), gere a animação de andar nas vistas *north* (de costas) e *south* (de frente) e exporte cada uma como tira de quadros de 32×32.
+
 ## Direção de arte: romântica
 
 Pedido da cliente: o jogo é um presente de namoro e deve ser **o mais romântico possível**, não só casual.

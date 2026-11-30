@@ -8,6 +8,7 @@ const { WORLD: { w: W, h: H }, TABLE: T, COLORS: C, PADDLE, BALL, PLAYERS, RULES
 const buf = document.createElement('canvas');
 buf.width = W; buf.height = H;
 const g = buf.getContext('2d');
+g.imageSmoothingEnabled = false;
 const bg = document.createElement('canvas'); // cenário estático, desenhado uma vez
 bg.width = W; bg.height = H;
 let canvas, ctx;
@@ -337,6 +338,41 @@ export function drawPortrait(c, key) {
   c.fillRect(15, 20, 2, 1);
 }
 
+// ---------- Modo Conexão ----------
+// Coração em pixel art (9×8), desenhado por código enquanto não tem o heart.png.
+const HEART = ['.OO...OO.', 'OHFO.OFFO', 'OFFFOFFFO', 'OFFFFFFFO', '.OFFFFFO.', '..OFFFO..', '...OFO...', '....O....'];
+const HEART_COL = { O: '#6b1638', F: '#ff4f8b', H: '#ffc2d6' };
+const heartImg = document.createElement('canvas');
+heartImg.width = 9; heartImg.height = 8;
+HEART.forEach((row, y) => [...row].forEach((k, x) => {
+  if (k === '.') return;
+  const h = heartImg.getContext('2d');
+  h.fillStyle = HEART_COL[k];
+  h.fillRect(x, y, 1, 1);
+}));
+const tableHearts = []; // corações que aparecem na mesa durante a sequência ("Não deixa cair!")
+
+export function addTableHeart(x, y) {
+  tableHearts.push({ x, y, t: 0 });
+  if (tableHearts.length > CONFIG.COOP.rally.maxTableHearts) tableHearts.shift();
+}
+// Tira os corações da mesa (a bola caiu ou a partida acabou) e devolve onde estavam, pros efeitos.
+export function takeTableHearts() { return tableHearts.splice(0); }
+
+// Coração centralizado em (x, y): o heart.png (16×16) ou o desenho com `s` pixels do jogo por pixel.
+function drawHeart(x, y, s = 2) {
+  const a = spr.anim('heart');
+  if (a) spr.drawAnim(g, a, 0, x, y);
+  else g.drawImage(heartImg, Math.round(x - 4.5 * s), Math.round(y - 4 * s), 9 * s, 8 * s);
+}
+
+function drawTableHearts(dt) {
+  for (const h of tableHearts) {
+    h.t += dt;
+    drawHeart(h.x, h.y + Math.round(Math.sin(time * 3 + h.x)), h.t < 0.12 ? 3 : 2); // "pop" ao aparecer
+  }
+}
+
 function drawHitboxes(m) {
   g.strokeStyle = '#0f0';
   g.lineWidth = 1;
@@ -356,6 +392,7 @@ export function draw(m, dt, over = false) {
   fx.update(dt);
   dimA = over ? Math.min(1, dimA + dt / CONFIG.FX.overFade) : 0;
   g.drawImage(bg, 0, 0);
+  if (tableHearts.length) drawTableHearts(dt);
   if (m) {
     const [p1, p2] = m.paddles;
     drawCharacter(p2, m.keys[1], moodOf(m, 1));

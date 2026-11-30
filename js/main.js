@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { initInput, applyInput, setSingleSide, resetInput } from './input.js';
 import { createMatch, updateMatch, isWin } from './match.js';
-import { initRender, draw, toLogical, refreshBackground } from './render.js';
+import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts } from './render.js';
 import { loadSprites } from './sprites.js';
 import { PADDLE_Y, stepPaddle } from './physics.js';
 import * as ui from './ui.js';
@@ -14,13 +14,16 @@ import * as net from './net.js';
 import * as pwa from './pwa.js';
 import { snapshot, packEvent, createReplica, pushSnap, pushEvents, updateReplica } from './sync.js';
 
-const { PHYS, TEXTS, PLAYERS, FX, RULES, AUDIO, BALL, PADDLE, NET, COLORS: C } = CONFIG;
+const { PHYS, TEXTS, PLAYERS, FX, RULES, AUDIO, BALL, PADDLE, NET, COOP, COLORS: C } = CONFIG;
 const W = CONFIG.WORLD.w;
 const { sfx } = audio;
 const PARAMS = new URLSearchParams(location.search);
 // ?debug=1&bot=hard → CPU contra CPU (pra testar e assistir). Com &online=1, a CPU joga a partida online.
 const BOT = CONFIG.DEBUG ? PARAMS.get('bot') : null;
 const BOT_LEVEL = CONFIG.CPU[BOT] ? BOT : 'hard';
+// ?debug=1&bot=easy&coop=rally → as duas CPUs jogam um desafio do Modo Conexão.
+const BOT_COOP = BOT && COOP[PARAMS.get('coop')] ? PARAMS.get('coop') : null;
+const PINK = ['#ff4f8b', '#ff9ec4', '#ffc2d6', '#fff', '#ffd23f'];
 
 // BOOT | MENU | PLAYING | PAUSED | GAME_OVER | NET_WAIT (online: reconectando). POINT = fase da partida.
 let state = 'BOOT';
@@ -34,11 +37,13 @@ let stepTs = 0;               // hora (host) do passo de física atual, pros eve
 let remoteIn = null;          // último input da convidada (host)
 let votes = [false, false];   // revanche: [eu, a outra]
 let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
+let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei (null = competitivo)
+let coopStats = null; // { best, hearts } do desafio atual, guardados no celular
 
-function newGame(mode, keys, level, aiSides) {
+function newGame(mode, keys, level, aiSides, coop = null) {
   const ais = [null, null];
-  for (const s of aiSides) ais[s] = createAI(level, s);
-  return { m: createMatch(mode, keys, level), pw: createPowers(), ais, restartAt: 0 };
+  for (const s of aiSides) ais[s] = createAI(coop ? 'coop' : level, s);
+  return { m: createMatch(mode, keys, level, coop), pw: createPowers(), ais, restartAt: 0 };
 }
 const newDemo = () => newGame('cpu', ['a', 'b'], CONFIG.CPU.demoLevel, [0, 1]);
 const isHost = () => net.getRole() === 'host';
@@ -58,8 +63,16 @@ function startMatch(mode, level = 'normal') {
   beginMatch(newGame(mode, [who, other], level, mode === 'cpu' ? (BOT ? [0, 1] : [1]) : []));
 }
 
+// Modo Conexão neste celular (as duas no mesmo aparelho). Online, a sala é criada pelo onlineHost(kind).
+function startCoop(kind) {
+  const who = ui.getWho();
+  beginMatch(newGame('local', [who, who === 'a' ? 'b' : 'a'], 'coop', BOT ? [0, 1] : [], kind));
+}
+
 function beginMatch(g) {
   game = g;
+  coopStats = g.m.coop ? ui.loadCoopStats(g.m.coop.kind) : null;
+  takeTableHearts();
   votes = [false, false];
   setSingleSide(g.m.mode !== 'local');
   resetInput();
@@ -80,6 +93,7 @@ function toMenu(msg) {
   if (net.active()) net.leave(true);
   game = null;
   fx.clear();
+  takeTableHearts();
   ui.setHud(null, false);
   ui.netWait(false);
   ui.show('menu');
@@ -173,12 +187,58 @@ function onHitFx(g, e, live) {
     fx.shake(FX.shakeHit * k * 2);
     if (live) hitStop = Math.max(hitStop, FX.hitStop);
   }
-  const got = g.replica ? e.got : (e.got = onHit(g.pw, e.side)); // a convidada recebe do host
+  // Barra de poder (no Modo Conexão não tem). A convidada recebe do host.
+  const got = m.coop ? null : g.replica ? e.got : (e.got = onHit(g.pw, e.side));
   if (got) fx.burst(e.x, e.y, 14, ['#fff', C.fire2], { speed: [30, 90], life: [0.4, 0.8] });
   if (!live) return;
   sfx.hit(e.power, e.speed);
   if (got && isMine(g, e.side)) sfx.ready();
-  if (e.rally % FX.rallyEvery === 0) { ui.toast(TEXTS.rally.replace('{n}', e.rally), 1.1, 'rally'); sfx.rally(); }
+  if (!m.coop && e.rally % FX.rallyEvery === 0) { ui.toast(TEXTS.rally.replace('{n}', e.rally), 1.1, 'rally'); sfx.rally(); }
+}
+
+// ---------- Modo Conexão ----------
+function addHearts(n) {
+  coopStats.hearts += n;
+  ui.saveCoopStats(game.m.coop.kind, coopStats);
+}
+
+function onHeart(g, e, live) {
+  addTableHeart(e.x, e.y);
+  fx.ring(e.x, e.y, '#ff7aa8', 12, 0.35);
+  fx.burst(e.x, e.y, 8, PINK, { speed: [20, 60], life: [0.3, 0.6] });
+  if (!live) return;
+  addHearts(e.n);
+  ui.popScore(0); ui.popScore(1);
+  sfx.rally();
+}
+
+function onBonus(g, e, live) {
+  fx.confetti(40, PINK);
+  if (!live) return;
+  addHearts(e.n);
+  ui.toast(TEXTS.bonus.replace('{n}', e.n), 1.2, 'rally');
+  sfx.point(true, true);
+}
+
+// A bola caiu: os corações da mesa voam, a sequência zera e, se passou do recorde, comemora.
+function onDrop(g, e, live) {
+  for (const h of takeTableHearts()) fx.burst(h.x, h.y, 6, PINK, { speed: [20, 70], life: [0.3, 0.6], grav: -40 });
+  fx.burst(e.x, e.y, 20, ['#fff', '#cfd3e0', '#ff9ec4'], { speed: [30, 120], life: [0.3, 0.7], grav: 60 });
+  fx.shake(FX.shakePoint);
+  if (!live) return;
+  hitStop = Math.max(hitStop, FX.pointStop);
+  const rec = e.streak > coopStats.best;
+  const msg = e.streak ? TEXTS.drop.replace('{n}', e.streak) : TEXTS.dropZero;
+  if (rec) {
+    coopStats.best = e.streak;
+    ui.saveCoopStats(g.m.coop.kind, coopStats);
+    ui.toast(TEXTS.newRecord.replace('{n}', e.streak), COOP.dropPause + 0.6, 'rally', msg);
+    fx.confetti(70, PINK);
+    sfx.point(true, true);
+  } else {
+    ui.toast(msg, COOP.dropPause, 'point');
+    sfx.point(false, false);
+  }
 }
 
 function onPoint(g, e, live) {
@@ -234,6 +294,9 @@ function handleEvents(g, live) {
       if (live) sfx.wall();
     } else if (e.type === 'point') onPoint(g, e, live);
     else if (e.type === 'win') onWin(g, e, live);
+    else if (e.type === 'heart') onHeart(g, e, live);
+    else if (e.type === 'bonus') onBonus(g, e, live);
+    else if (e.type === 'drop') onDrop(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
   if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
@@ -256,6 +319,7 @@ function stepGame(g, dt, live) {
 // Câmera lenta + zoom quando a bola já passou da raquete no ponto que fecha a partida.
 function updateSlowMo() {
   const m = game.m, b = m.ball;
+  if (m.coop) return;
   let on = false;
   if (m.phase === 'rally') {
     const loser = b.vy > 0 ? 0 : 1, reach = PADDLE.h / 2 + BALL.radius;
@@ -270,8 +334,8 @@ function updateSlowMo() {
 // Host: começa (ou recomeça) a partida. A convidada joga do lado 1 e controla a raquete pelo input que manda.
 function startOnline() {
   const who = ui.getWho(), keys = [who, who === 'a' ? 'b' : 'a']; // se escolheram a mesma, a convidada fica com a outra
-  net.send({ t: 'start', keys });
-  const g = newGame('online', keys, BOT_LEVEL, BOT ? [0] : []);
+  net.send({ t: 'start', keys, coop: hostCoop });
+  const g = newGame('online', keys, BOT_LEVEL, BOT ? [0] : [], hostCoop);
   g.remote = [false, true];
   g.out = [];
   remoteIn = null;
@@ -279,9 +343,9 @@ function startOnline() {
 }
 
 // Convidada: não simula; desenha a réplica e manda o dedo.
-function startGuest(keys) {
-  const g = createReplica(keys);
-  if (BOT) g.ais[0] = createAI(BOT_LEVEL, 0);
+function startGuest(keys, coop) {
+  const g = createReplica(keys, coop);
+  if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
 }
 
@@ -309,7 +373,7 @@ function guestFrame(now, dt) {
   slow = g.slow;
   m.events.push(...due);
   handleEvents(g, true);
-  ui.updateHud(m, g.pw, hudFlags(g));
+  ui.updateHud(m, g.pw, hudFlags(g), coopStats);
 }
 
 function hostSend(now) {
@@ -326,7 +390,7 @@ function hostSend(now) {
 function onNetMessage(msg) {
   const host = isHost(), replica = game && game.replica;
   switch (msg.t) {
-    case 'start': if (!host) startGuest(msg.keys); break;
+    case 'start': if (!host) startGuest(msg.keys, msg.coop || null); break;
     case 's': if (replica) pushSnap(game, msg, performance.now()); break;
     case 'e': if (replica) pushEvents(game, msg.ev); break;
     case 'i': if (host && (!remoteIn || msg.sq > remoteIn.sq)) remoteIn = msg; break;
@@ -388,7 +452,7 @@ function frame(now) {
       acc -= PHYS.step;
     }
     if (hitStop > 0) acc = 0;
-    if (game) { updateSlowMo(); ui.updateHud(game.m, game.pw, hudFlags(game)); }
+    if (game) { updateSlowMo(); ui.updateHud(game.m, game.pw, hudFlags(game), coopStats); }
   } else if (state === 'MENU' || state === 'BOOT') {
     if (!demo || (demo.restartAt && now > demo.restartAt)) demo = newDemo();
     acc += dt;
@@ -425,14 +489,22 @@ document.addEventListener('visibilitychange', () => {
 initRender(document.getElementById('game'));
 initInput(toLogical, usePower);
 // ?debug=1: gameDebug.give(1, 'smash') dá um poder pra P2 (usado pelo tools/test.py).
-if (CONFIG.DEBUG) window.gameDebug = { give: (side, p) => { if (game) game.pw.stored[side] = p; } };
+// gameDebug.coop() mostra o placar do Modo Conexão; gameDebug.ai(1, { miss: 1 }) muda a CPU de um lado.
+if (CONFIG.DEBUG) {
+  window.gameDebug = {
+    give: (side, p) => { if (game) game.pw.stored[side] = p; },
+    coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, ...coopStats } : null),
+    ai: (side, cfg) => { const ai = game && game.ais[side]; if (ai) ai.cfg = { ...ai.cfg, ...cfg }; },
+  };
+}
 ui.initUI({
   boot: () => { audio.unlock(); toMenu(); ui.maybeInstallHint(); },
   start: startMatch,
+  coop: startCoop,
   pause: () => pause(), resume: () => resume(), menu: () => toMenu(),
   rematch,
   power: usePower,
-  onlineHost: () => net.host(netHandlers('host')),
+  onlineHost: (kind = null) => { hostCoop = kind; net.host(netHandlers('host')); },
   onlineJoin: (code) => net.join(code, netHandlers('join')),
   onlineCancel: () => net.leave(),
   update: pwa.applyUpdate,
@@ -454,6 +526,6 @@ loadSprites().then((any) => { if (any) { refreshBackground(); ui.refreshPortrait
 // iOS pode suspender o áudio ao sair do app: retoma no próximo toque.
 addEventListener('pointerdown', audio.unlock);
 checkOrientation();
-if (BOT && !PARAMS.has('online')) startMatch('cpu', BOT_LEVEL);
+if (BOT && !PARAMS.has('online')) { if (BOT_COOP) startCoop(BOT_COOP); else startMatch('cpu', BOT_LEVEL); }
 last = performance.now();
 requestAnimationFrame(frame);

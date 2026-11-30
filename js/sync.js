@@ -3,6 +3,7 @@
 // o lado 0 da réplica é ela (lado 1 no host). Ela não simula a partida, só interpola o que chega.
 import { CONFIG } from './config.js';
 import { createBall, createPaddle, clamp } from './physics.js';
+import { createCoop } from './coop.js';
 
 const { WORLD: { w: W, h: H }, NET, RULES } = CONFIG;
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -30,13 +31,14 @@ export function packEvent(e, m, ts) {
 }
 
 // ---------- Convidada ----------
-// keys: personagens [host, convidada], como o host mandou.
-export function createReplica(keys) {
+// keys: personagens [host, convidada], como o host mandou. coop: desafio do Modo Conexão ou null.
+export function createReplica(keys, coop = null) {
   const m = {
     mode: 'online', keys: [keys[1], keys[0]], level: 'normal',
     score: [0, 0], firstServer: 0, server: 0, phase: 'serve', timer: RULES.serveDelay,
     lastScorer: -1, winner: -1, ball: createBall(), paddles: [createPaddle(0), createPaddle(1)], events: [], rally: 0,
   };
+  if (coop) { m.coop = createCoop(coop); m.ball.tune = m.coop.tune; }
   return {
     m, pw: { bar: [0, 0], stored: [null, null] }, ais: [null, null], remote: [false, true], replica: true,
     snaps: [], bk: [], queue: [], off: null, slow: false, pending: 0,
@@ -93,6 +95,7 @@ export function updateReplica(R, now) {
   m.timer = a.ph === b.ph ? lerp(a.tm, b.tm, k) : a.tm;
   m.server = flip(a.sv); m.lastScorer = flip(a.ls); m.winner = flip(a.wn); m.rally = a.ra;
   m.score[0] = a.sc[1]; m.score[1] = a.sc[0];
+  if (m.coop) m.coop.streak = a.ra;
 
   const ball = m.ball, ba = a.b, [x, y] = ballAt(R, rt);
   ball.x = W - x; ball.y = H - y;

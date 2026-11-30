@@ -61,4 +61,7 @@ im = Image.new('RGBA', (270, 480), (70, 50, 40, 255)); d = ImageDraw.Draw(im)
 for y in range(0, 480, 12):
     d.line([0, y, 270, y], fill=(90, 66, 50))
 im.save(f'{D}/arena_bg.png')
-print('21 sprites provisórios em', D)
+im = Image.new('RGBA', (16, 16)); d = ImageDraw.Draw(im)
+d.polygon([(8, 15), (0, 6), (2, 1), (6, 1), (8, 4), (10, 1), (14, 1), (16, 6)], fill=(255, 79, 139), outline=(107, 22, 56))
+im.save(f'{D}/heart.png')
+print('22 sprites provisórios em', D)
