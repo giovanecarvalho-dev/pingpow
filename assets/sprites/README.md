@@ -33,7 +33,7 @@ Arquivo que faltar não quebra nada: o jogo usa o desenho atual no lugar. Dá pr
 | Arquivo | Tamanho | Sem ele |
 |---|---|---|
 | `a_back_run.png`, `b_back_run.png`, `a_front_run.png`, `b_front_run.png` | 128×32 | ela desliza com a animação parada |
-| `a_win.png`, `b_win.png` | 128×32 | comemora pulando com a animação de frente |
+| `a_win.png`, `b_win.png` | 128×32 | comemora pulando com a animação de frente. **Se for fazer só um opcional, faça este:** mandando beijo ou fazendo coração com as mãos |
 | `ball.png` | 8×8 | bola desenhada pelo jogo |
 | `icon_fire.png`, `icon_curve.png`, `icon_ice.png` | 16×16 | emojis 🔥 🌀 ❄️ no botão |
 | `arena_bg.png` | 270×480 | piso desenhado pelo jogo |
@@ -46,6 +46,18 @@ Arquivo que faltar não quebra nada: o jogo usa o desenho atual no lugar. Dá pr
 - A raquete é desenhada pelo jogo (é ela que vale pra colisão). A personagem pode segurar uma raquete pequena ou só esticar o braço.
 - Na arena, a mesa ocupa x 25–245 e y 80–400, então o que ficar atrás dela não aparece. As faixas que sobram em cima e embaixo da tela pegam a cor da primeira e da última linha da arena.
 
+## Direção de arte: romântica
+
+Pedido da cliente: o jogo é um presente de namoro e deve ser **o mais romântico possível**, não só casual.
+
+- Paleta suave: rosa, lilás, vinho e dourado.
+- Expressões fofas: olhos grandes e brilhantes, bochechas coradas, sorriso.
+- Roupas que combinam, estilo casal (ex.: a mesma peça em cores diferentes).
+- Parada: balancinho tranquilo e feliz. Golpe: animado, mas fofo.
+- Retrato: sorrindo, com um coraçãozinho ou brilho perto do rosto.
+- Comemoração: mandando beijo ou fazendo coração com as mãos.
+- A bola, as raquetes e os ícones dos poderes continuam fáceis de ver: o romântico não pode atrapalhar o jogo.
+
 ## Como gerar no PixelLab
 
 Os nomes dos botões podem mudar no site; a ideia é esta:
@@ -56,7 +68,10 @@ Os nomes dos botões podem mudar no site; a ideia é esta:
 4. **Limpeza:** acerte os detalhes no Aseprite, LibreSprite ou Piskel e exporte cada animação como tira de 1 linha (no Piskel: Exportar → PNG → spritesheet).
 5. **Retrato** 64×64: busto de frente, no mesmo estilo.
 
-Exemplo de prompt (adaptar): *cute chibi girl, long dark wavy hair, pink t-shirt and dark shorts, holding a ping pong paddle, pixel art, 32x32, top-down view, transparent background, clean outline, limited palette*.
+Exemplos de prompt (adaptar o cabelo, o rosto e a roupa de cada uma):
+- Personagem: *cute chibi girl, long dark wavy hair, rosy blush cheeks, big sparkly eyes, soft pink outfit, holding a ping pong paddle, romantic, soft pastel palette, pixel art, 32x32, top-down view, transparent background, clean outline*
+- Retrato: *(mesma descrição) bust portrait, smiling, small pink heart near the face, 64x64*
+- Comemoração: *(mesma descrição) blowing a kiss* ou *making a heart shape with both hands*
 
 Se o MCP do PixelLab for configurado no Claude Code, dá pra gerar direto por ele.
 
