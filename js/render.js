@@ -87,8 +87,11 @@ function drawBackground(b) {
     b.drawImage(arena.img, 0, 0, W, H);
     [barTop, barBottom] = edgeColors(arena.img);
   } else {
-    b.fillStyle = C.floor2; // piso quadriculado
-    for (let y = 0; y < H; y += 15) for (let x = ((y / 15) % 2) * 15; x < W; x += 30) b.fillRect(x, y, 15, 15);
+    b.fillStyle = C.floor2; // piso com coraçõezinhos (5×4) em grade alternada
+    const mini = [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
+    for (let y = 4, row = 0; y < H; y += 16, row++) {
+      for (let x = 4 + (row % 2) * 10; x < W; x += 20) for (const [dx, dy] of mini) b.fillRect(x + dx, y + dy, 1, 1);
+    }
     const light = b.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 300); // holofote + vinheta
     light.addColorStop(0, 'rgba(255,255,255,.07)');
     light.addColorStop(0.55, 'rgba(0,0,0,0)');

@@ -2,7 +2,7 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.4.0',
+  VERSION: '0.4.1',
   VERSION_LABEL: 'v0.4 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -12,7 +12,7 @@ export const CONFIG = {
     a: { name: 'Jogadora A', color: '#ff5d8f', hair: '#4a2a1a' }, // trocar pelos nomes reais
     b: { name: 'Jogadora B', color: '#4cc9f0', hair: '#1e1726' },
   },
-  WIN_MESSAGE: '{nome} venceu! 🏆',
+  WIN_MESSAGE: '{nome} venceu! 💖',
   RULES: {
     pointsToWin: DEBUG ? 3 : 11, winBy: 2, serveEvery: 2,
     serveDelay: 1, serveMaxDeg: 20, pointPause: 0.8,
@@ -87,16 +87,21 @@ export const CONFIG = {
   TABLE: { x: 25, y: 80, w: 220, h: 320 },
   PHYS:  { step: 1 / 240, maxFrame: 0.25 },
   COLORS: {
-    bg: '#1d1a3a', floor: '#262150', floor2: '#2b2559', table: '#1f7a5a', tableDark: '#18624a',
-    tableLight: '#248a66', line: '#e9fff4', net: '#f4f4f4', netShadow: 'rgba(0,0,0,.3)',
-    ball: '#fff6d8', shadow: 'rgba(0,0,0,.35)',
+    // Paleta romântica (30/11, pedido da cliente): mesa rosa, piso ameixa com coraçõezinhos.
+    bg: '#2a1636', floor: '#3a1d4c', floor2: '#47255d', table: '#c84b86', tableDark: '#9c3468',
+    tableLight: '#dd6a9f', line: '#fff3f8', net: '#ffffff', netShadow: 'rgba(60,0,40,.3)',
+    ball: '#fff6d8', shadow: 'rgba(40,0,30,.35)',
+    hearts: ['#ff4f8b', '#ff9ec4', '#ffc2d6', '#ffffff', '#ffd23f'], // coraçõezinhos dos efeitos
+    floatHearts: ['rgba(255,110,170,.5)', 'rgba(255,170,210,.45)', 'rgba(199,125,255,.45)'], // flutuando no menu
     freeze: '#9fe3ff', fire: '#ff8a1f', fire2: '#ffd23f', fire3: '#ff3d2e', curve: '#c08bff', curve2: '#ff7ad9',
     skin: '#f2c6a0', handle: '#b07040',
-    confetti: ['#ff5d8f', '#4cc9f0', '#ffd23f', '#7cf29a', '#c08bff', '#ffffff'],
-    overDim: ['rgba(20,16,45,.3)', 'rgba(20,16,45,.86)'], // escurecido da vitória: centro → borda
+    confetti: ['#ff4f8b', '#ff9ec4', '#ffc2d6', '#c77dff', '#ffd23f', '#ffffff'],
+    confettiHearts: 0.6, // fração do confete que cai em forma de coração
+    overDim: ['rgba(45,16,50,.3)', 'rgba(45,16,50,.86)'], // escurecido da vitória: centro → borda
   },
   TEXTS: {
-    tapToPlay: 'Toque para jogar',
+    tapToPlay: 'Toque para jogar 💕',
+    dedication: 'Feito com amor, pra você 💕', // a cliente pode trocar (tela inicial)
     whoAreYou: 'Quem é você?',
     local: '2 Jogadoras', cpu: 'Contra a CPU', online: 'Online',
     easy: 'Fácil', normal: 'Normal', hard: 'Difícil',
@@ -112,8 +117,8 @@ export const CONFIG = {
     bonus: 'Bônus! +{n} ❤️',
     install: 'Para jogar em tela cheia: Compartilhar → Adicionar à Tela de Início',
     cpuName: 'CPU',
-    matchPoint: 'MATCH POINT!',
-    rally: '{n} rebatidas seguidas!',
+    matchPoint: 'MATCH POINT! 💘',
+    rally: '{n} rebatidas seguidas! 💕',
     pow: 'POW!',
     dragHint: 'Arraste o dedo pra mover a raquete',
     powerNames: { smash: '🔥 SMASH DE FOGO!', curve: '🌀 BOLA CURVA!', freeze: '❄️ CONGELOU!' },

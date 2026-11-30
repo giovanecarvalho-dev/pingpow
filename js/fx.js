@@ -18,9 +18,15 @@ export function burst(x, y, n, colors, o = {}) {
       x: x + rnd(o.jitter ?? 0) * (Math.random() - 0.5), y: y + rnd(o.jitter ?? 0) * (Math.random() - 0.5),
       vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: rnd(o.life ?? [0.25, 0.6]),
       size: Math.round(rnd(o.size ?? [1, 2])), color: colors[(Math.random() * colors.length) | 0],
-      grav: o.grav ?? 0, drag: o.drag ?? 3, shrink: o.shrink ?? true,
+      grav: o.grav ?? 0, drag: o.drag ?? 3, shrink: o.shrink ?? true, heart: !!o.heart,
     });
   }
+}
+
+// Coraçõezinhos subindo devagar do pé da tela (fundo do menu e da vitória).
+export function floatHeart(colors = C.floatHearts) {
+  burst(8 + Math.random() * (W - 16), H + 8, 1, colors,
+    { heart: true, dir: -Math.PI / 2, spread: 0.25, speed: [16, 30], life: [7, 11], size: Math.random() < 0.4 ? 2 : 1, drag: 0, shrink: false });
 }
 
 export function ring(x, y, color, r = 12, life = 0.28) { rings.push({ x, y, color, r, life, t: 0 }); }
@@ -35,7 +41,7 @@ export function confetti(n, colors = C.confetti) {
     parts.push({
       x: Math.random() * W, y: -10 - Math.random() * 260, vx: (Math.random() - 0.5) * 30, vy: 30 + Math.random() * 50,
       t: 0, life: 6 + Math.random() * 3, size: 2, color: colors[(Math.random() * colors.length) | 0],
-      grav: 6, drag: 0.2, shrink: false, conf: Math.random() * 6,
+      grav: 6, drag: 0.2, shrink: false, conf: Math.random() * 6, heart: Math.random() < C.confettiHearts,
     });
   }
 }
@@ -75,8 +81,21 @@ function circle(g, x, y, r) {
   }
 }
 
+// Coraçãozinho de 5×4 pixels (× s), centralizado em (x, y).
+const MINI = [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
+function miniHeart(g, x, y, s) {
+  const ox = x - Math.floor(2.5 * s), oy = y - 2 * s;
+  for (const [dx, dy] of MINI) g.fillRect(ox + dx * s, oy + dy * s, s, s);
+}
+
 function drawPart(g, p) {
   const k = p.t / p.life;
+  if (p.heart) {
+    g.globalAlpha = p.conf != null || !p.shrink ? 1 : k > 0.7 ? 0.5 : 1;
+    g.fillStyle = p.color;
+    miniHeart(g, Math.round(p.x), Math.round(p.y), p.conf != null ? 1 : Math.max(1, p.size));
+    return;
+  }
   let w = p.shrink ? Math.max(1, Math.round(p.size * (1 - k) + 0.4)) : p.size, h = w;
   if (p.conf != null) { w = Math.abs(Math.sin(p.conf)) > 0.5 ? 3 : 1; h = 2; }
   g.globalAlpha = p.conf != null ? 1 : k > 0.7 ? 0.5 : 1; // some em "degrau", estilo pixel

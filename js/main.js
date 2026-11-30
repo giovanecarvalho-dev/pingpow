@@ -23,7 +23,7 @@ const BOT = CONFIG.DEBUG ? PARAMS.get('bot') : null;
 const BOT_LEVEL = CONFIG.CPU[BOT] ? BOT : 'hard';
 // ?debug=1&bot=easy&coop=rally → as duas CPUs jogam um desafio do Modo Conexão.
 const BOT_COOP = BOT && COOP[PARAMS.get('coop')] ? PARAMS.get('coop') : null;
-const PINK = ['#ff4f8b', '#ff9ec4', '#ffc2d6', '#fff', '#ffd23f'];
+const PINK = C.hearts;
 
 // BOOT | MENU | PLAYING | PAUSED | GAME_OVER | NET_WAIT (online: reconectando). POINT = fase da partida.
 let state = 'BOOT';
@@ -183,6 +183,7 @@ function onHitFx(g, e, live) {
     if (live) hitStop = Math.max(hitStop, FX.hitStop * 2);
   } else {
     fx.burst(e.x, e.y, 5 + Math.round(k * 8), ['#fff', C.fire2, col], { dir, spread: 1.8, speed: [40, 110 + k * 80], life: [0.15, 0.35] });
+    fx.burst(e.x, e.y, k > 0.5 ? 2 : 1, C.hearts, { heart: true, dir, spread: 2, speed: [30, 70], life: [0.45, 0.8], grav: -30, drag: 2 });
     fx.ring(e.x, e.y, '#fff', 10 + k * 8, 0.2);
     fx.shake(FX.shakeHit * k * 2);
     if (live) hitStop = Math.max(hitStop, FX.hitStop);
@@ -244,6 +245,7 @@ function onDrop(g, e, live) {
 function onPoint(g, e, live) {
   const m = g.m, col = PLAYERS[m.keys[e.side]].color;
   fx.burst(e.x, e.y, e.final ? 50 : 30, [col, '#fff', C.fire2], { speed: [40, 170], life: [0.4, 0.9], size: [1, 3], grav: 60 });
+  fx.burst(e.x, e.y, e.final ? 24 : 10, C.hearts, { heart: true, speed: [30, 110], life: [0.6, 1.2], size: [1, 2], grav: -40, drag: 2 });
   fx.ring(e.x, e.y, col, 30, 0.45);
   fx.shake(e.final ? FX.shakeFinal : FX.shakePoint);
   fx.flash(e.final ? '#fff' : col, e.final ? 0.6 : 0.22, e.final ? -1 : 1 - e.side);
@@ -280,7 +282,11 @@ function handleEvents(g, live) {
       if (!live) continue;
       const mp = e.mp >= 0, who = ui.fill(TEXTS.serve, nameOf(m, e.side));
       audio.musicRate(mp ? AUDIO.matchPointRate : 1);
-      if (mp) { sfx.matchPoint(); ui.toast(TEXTS.matchPoint, RULES.serveDelay + 0.3, 'match', who); }
+      if (mp) {
+        sfx.matchPoint();
+        ui.toast(TEXTS.matchPoint, RULES.serveDelay + 0.3, 'match', who);
+        for (let i = 0; i < 14; i++) fx.floatHeart(C.hearts); // corações subindo pela mesa
+      }
       else if (hintPending) { ui.toast(who, RULES.serveDelay + 1.5, 'serve', TEXTS.dragHint); hintPending = false; }
       else ui.toast(who, RULES.serveDelay, 'serve');
     } else if (e.type === 'launch') { if (live) sfx.serve(); }
@@ -455,9 +461,11 @@ function frame(now) {
     if (game) { updateSlowMo(); ui.updateHud(game.m, game.pw, hudFlags(game), coopStats); }
   } else if (state === 'MENU' || state === 'BOOT') {
     if (!demo || (demo.restartAt && now > demo.restartAt)) demo = newDemo();
+    if (Math.random() < dt * 1.6) fx.floatHeart(); // coraçõezinhos subindo no fundo do menu
     acc += dt;
     while (acc >= PHYS.step) { stepGame(demo, PHYS.step, false); acc -= PHYS.step; }
   } else acc = 0;
+  if (state === 'GAME_OVER' && Math.random() < dt * 3) fx.floatHeart(C.hearts);
   if (game && game.out) hostSend(now);
   if (onlineGame() && now - lastPingUi > 500) { lastPingUi = now; ui.setPing(net.getPing()); }
   const shown = state === 'MENU' || state === 'BOOT' ? demo : game;
