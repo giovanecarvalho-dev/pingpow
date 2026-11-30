@@ -39,10 +39,18 @@ button {
 /* ---------- Telas ---------- */
 .screen {
   position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 14px; isolation: isolate;
+  align-items: center; gap: 14px; isolation: isolate;
   padding: calc(var(--sat) + 16px) calc(var(--sar) + 16px) calc(var(--sab) + 16px) calc(var(--sal) + 16px);
   background: rgba(46, 20, 58, .6); text-align: center;
+  /* Menu mais alto que a tela (celular pequeno, níveis abertos): rola. Na partida não tem tela aberta, então nada rola. */
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 179, 217, .45) transparent;
 }
+/* Centraliza na vertical quando cabe; quando não cabe, começa do topo (justify-content: center cortava o topo e o fim).
+   As margens negativas anulam o gap em volta dos dois itens vazios. */
+.screen::before, .screen::after { content: ''; flex: none; }
+.screen::before { margin: auto 0 -14px; }
+.screen::after { margin: -14px 0 auto; }
 /* No boot e no menu, a partida CPU × CPU aparece por trás. */
 #screen-boot, #screen-menu { background: linear-gradient(rgba(46, 20, 58, .45), rgba(46, 20, 58, .78)); }
 .screen.dim { background: rgba(40, 14, 48, .78); }

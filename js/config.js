@@ -2,7 +2,7 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.8.0',
+  VERSION: '0.8.1',
   VERSION_LABEL: 'v0.8 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,

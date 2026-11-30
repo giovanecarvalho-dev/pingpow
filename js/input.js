@@ -8,6 +8,14 @@ let toLogical = (x, y) => ({ x, y });
 let singleSide = false; // modo CPU: qualquer toque controla a P1
 let onPower = () => {};
 
+// O toque está num menu (.screen) ou lista (.scroll) que é mais alto que a tela e, então, pode rolar?
+function canScroll(t) {
+  for (let el = t; el && el.matches; el = el.parentElement) {
+    if (el.matches('.screen, .scroll') && el.scrollHeight > el.clientHeight + 1) return true;
+  }
+  return false;
+}
+
 export const targets = [null, null]; // X alvo de cada lado vindo do toque (null = sem toque)
 
 export function initInput(mapFn, powerCb) {
@@ -40,8 +48,8 @@ export function initInput(mapFn, powerCb) {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  // iOS: sem rolagem, zoom por pinça ou duplo toque.
-  document.addEventListener('touchmove', (e) => { if (!(e.target.closest && e.target.closest('.scroll'))) e.preventDefault(); }, { passive: false });
+  // iOS: sem rolagem, zoom por pinça ou duplo toque. Exceção: menu (ou lista) que não cabe na tela rola.
+  document.addEventListener('touchmove', (e) => { if (!canScroll(e.target)) e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => e.preventDefault());
   let lastEnd = 0;

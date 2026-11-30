@@ -9,11 +9,12 @@
 #         ["save","expr js","arquivo"] (grava o valor) · ["typefile","seletor","arquivo",timeout] (espera o arquivo e digita)
 #         ["sh","comando"] (roda no shell, ex.: derrubar o servidor pra testar o offline)
 #         ["cdp","Metodo.doDevTools",{params}] (ex.: ["cdp","Network.emulateNetworkConditions",{"offline":true,...}])
+#         Tamanho da tela: CDP_W e CDP_H no ambiente (padrão 390×844), ex.: CDP_W=375 CDP_H=667 (iPhone SE).
 # Expressões podem devolver Promise (são aguardadas). Sai com código 1 se um "until" estourar ou um "expect" falhar.
 # Dois Chromes ao mesmo tempo (ex.: host e convidada do online): CDP_PORT=9334 numa das execuções.
 import json, sys, time, base64, subprocess, urllib.request, urllib.parse, os, shutil, socket, struct
 
-OUT = sys.argv[1]; URL = sys.argv[2]; STEPS = json.loads(sys.argv[3]); W, H = 390, 844
+OUT = sys.argv[1]; URL = sys.argv[2]; STEPS = json.loads(sys.argv[3]); W, H = int(os.environ.get('CDP_W', 390)), int(os.environ.get('CDP_H', 844))  # tela (CSS px): padrão iPhone 14
 PORT = int(os.environ.get('CDP_PORT', 9333))
 
 
@@ -135,7 +136,7 @@ try:
                 print('tapuntil', round(time.time() - t0, 1), 's' if okv else 's TIMEOUT: ' + st[3])
                 if not okv: failed = True
             elif k == 'tapsel':
-                x, y = js(f"(()=>{{const e=document.querySelector({json.dumps(st[1])});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]}})()")
+                x, y = js(f"(()=>{{const e=document.querySelector({json.dumps(st[1])});e.scrollIntoView({{block:'nearest'}});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]}})()")  # rola o menu até o botão, como a pessoa faria
                 tap(x, y, st[2] if len(st) > 2 else None)
             elif k == 'eval':
                 print('EVAL', st[1][:60], '=>', js(st[1]))
