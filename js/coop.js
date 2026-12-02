@@ -6,22 +6,25 @@
 import { CONFIG } from './config.js';
 import { stepBall, stepPaddle, launchBall, placeServe, restartFlight, clamp } from './physics.js';
 
-const { COOP, RULES, TABLE: T, BALL, DEBUG } = CONFIG;
+const { COOP, RULES, TABLE: T, BALL, DEBUG, CHEST } = CONFIG;
+const rand = ([a, b]) => a + Math.random() * (b - a);
 const NET_Y = T.y + T.h / 2;
 export const BLOCK = { w: 22, h: 16 }; // obstáculo (caixinha de presente)
 
 export const levelOf = (c) => (c.kind === 'sintonia' ? COOP.sintonia.levels[c.level - 1] : null);
 // Distância pra pegar cada tipo de objeto (o nível pode ter uma só ou uma por tipo).
-export const radiusOf = (lv, k) => (!lv ? COOP.letters.radius : typeof lv.radius === 'number' ? lv.radius : lv.radius[k] || 12);
+export const radiusOf = (lv, k) => (k === 'chest' ? CHEST.radius : !lv ? COOP.letters.radius : typeof lv.radius === 'number' ? lv.radius : lv.radius[k] || 12);
 
 // objs: objetos na mesa ({ k: tipo, x, y, n: rebatidas seguidas pra abrir, p: de quem é (assistência); bx/t/a: movimento })
 // score: placar (cartas abertas, pontos) · goal: pontos pra completar · missions/mi/mp: missões, a atual e o progresso
 // time: segundos que faltam (0 = sem tempo) · blocks: obstáculos ({ x, y, w, h })
 export function createCoop(kind, level = 1) {
   const c = { kind, level, tune: COOP[kind].ball, streak: 0, hearts: 0, score: 0, goal: 0, objs: [], wait: [], last: 0,
-    letters: 0, missions: null, mi: 0, mp: { k: 0, a: 0, b: 0, w: -1 }, time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false };
+    letters: 0, missions: null, mi: 0, mp: { k: 0, a: 0, b: 0, w: -1 }, time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false,
+    chestIn: CHEST.kinds.includes(kind) ? rand(CHEST.first) : 0, chests: 0 }; // baú surpresa: s de bola em jogo até o próximo
   const half = DEBUG ? 0.5 : 1; // ?debug=1: metade, pros testes
-  if (kind === 'letters') c.objs.push(newObj(c, 'letter'));
+  if (kind === 'rally') { const mt = COOP.rally.metas[level - 1]; c.goal = mt ? Math.ceil(mt.n * half) : 0; } // sem meta: modo livre
+  if (kind === 'letters') { c.objs.push(newObj(c, 'letter')); c.goal = Math.ceil(COOP.letters.perRound * half); }
   if (kind === 'bridge') { c.goal = Math.round(COOP.bridge.goal * half); c.time = COOP.bridge.time; }
   if (kind === 'sintonia') {
     const lv = levelOf(c);
@@ -79,6 +82,28 @@ function updateObjs(c, dt) {
   }
 }
 
+// Baú com missão surpresa: "seguidas" (abre com N rebatidas seguidas, contando a sequência atual) ou "rápida"
+// (já aberto, mas some em quickSecs). Um por vez, no máximo CHEST.max por partida.
+export function spawnChest(m, c, quick = Math.random() < CHEST.quick) {
+  if (c.objs.some((o) => o.k === 'chest') || c.chests >= CHEST.max || m.phase === 'over') return;
+  c.chests++;
+  const n = quick ? 0 : Math.max(Math.round(rand(CHEST.streak)), m.rally + 3);
+  const o = { k: 'chest', ...spot(c), n, p: -1, life: quick ? CHEST.quickSecs : 0 };
+  c.objs.push(o);
+  m.events.push({ type: 'chestSpawn', x: o.x, y: o.y, n, quick: o.life });
+}
+
+function updateChest(m, c, dt) {
+  if (m.phase !== 'rally') return;
+  if (c.chestIn > 0 && (c.chestIn -= dt) <= 0) spawnChest(m, c);
+  const o = c.objs.find((ob) => ob.k === 'chest' && ob.life > 0);
+  if (o && (o.life -= dt) <= 0) { // missão rápida: não deu tempo
+    c.objs = c.objs.filter((ob) => ob !== o);
+    c.chestIn = rand(CHEST.every);
+    m.events.push({ type: 'chestGone', x: o.x, y: o.y });
+  }
+}
+
 // Bola nos obstáculos: rebate como numa parede.
 function hitBlocks(m, c) {
   const b = m.ball, r = BALL.radius;
@@ -94,6 +119,7 @@ function hitBlocks(m, c) {
 
 // Progresso (0 a 1) do nível: barra de pontos ou missões (as feitas + o pedaço da atual).
 export function progressOf(c) {
+  if (c.kind === 'rally') return c.goal ? Math.min(1, c.streak / c.goal) : 0; // meta: a sequência atual
   if (!c.missions) return c.goal ? Math.min(1, c.score / c.goal) : 0;
   const ms = c.missions[c.mi], p = c.mp;
   if (!ms) return 1;
@@ -135,12 +161,22 @@ function touchObj(m, c) {
   const o = c.objs.find((ob) => m.rally >= ob.n && (ob.p < 0 || ob.p === c.last) && Math.hypot(b.x - ob.x, b.y - ob.y) < radiusOf(lv, ob.k));
   if (!o) return false;
   c.objs = c.objs.filter((ob) => ob !== o);
+  if (o.k === 'chest') { // baú: para pra mostrar o que tinha dentro; a sequência continua depois do saque
+    c.chestIn = rand(CHEST.every);
+    m.events.push({ type: 'chest', side: c.last, x: o.x, y: o.y });
+    m.server = b.vy > 0 ? 0 : 1; // saca quem ia receber
+    m.phase = 'point';
+    m.timer = COOP.letters.afterCard; // conta depois que fecham o baú
+    return true;
+  }
   if (lv) c.wait.push(COOP.sintonia.respawn);
   if (o.k === 'letter') { // carta: para o jogo e mostra a mensagem; depois sai de novo
     c.letters++;
     if (c.kind === 'letters') { c.score++; c.hearts += COOP.letters.hearts; }
-    m.events.push({ type: 'letter', side: c.last, x: o.x, y: o.y });
+    const last = c.kind === 'letters' && c.score >= c.goal; // última carta da rodada: depois dela, o correio está entregue
+    m.events.push({ type: 'letter', side: c.last, x: o.x, y: o.y, last });
     m.rally = c.streak = 0;
+    if (last) { c.won = true; c.objs = []; m.phase = 'over'; return true; }
     m.server = b.vy > 0 ? 0 : 1; // saca quem ia receber
     m.phase = 'point';
     m.timer = COOP.letters.afterCard; // conta depois que a carta fecha (o jogo fica parado nela)
@@ -158,6 +194,7 @@ export function updateCoop(m, dt) {
   for (const p of m.paddles) stepPaddle(p, dt);
   if (m.phase === 'over') return;
   if (c.kind === 'sintonia') updateObjs(c, dt);
+  if (c.chestIn > 0 || c.objs.some((o) => o.k === 'chest')) updateChest(m, c, dt);
   if (c.time > 0) { // nível com tempo: acabou, tenta de novo
     c.time = Math.max(0, c.time - dt);
     if (c.time === 0) {
@@ -195,6 +232,7 @@ export function updateCoop(m, dt) {
       if (c.kind !== 'rally') continue;
       if (c.streak % cfg.heartEvery === 0) { c.hearts++; m.events.push({ type: 'heart', n: 1, ...spot(c) }); }
       if (c.streak % cfg.bonusEvery === 0) { c.hearts += cfg.bonusHearts; m.events.push({ type: 'bonus', n: cfg.bonusHearts }); }
+      if (c.goal && c.streak >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'goal', level: c.level, n: c.streak }); return; }
     }
     // Objetos (cartas e sintonia): só contam depois de pelo menos uma rebatida.
     if (m.rally >= 1 && c.objs.length && touchObj(m, c)) return;

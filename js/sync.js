@@ -24,9 +24,9 @@ export function snapshot(g, ts, slow) {
   };
 }
 
-// Modo Conexão: placar, objetos (com cadeado e dona), missão, tempo e obstáculos.
+// Modo Conexão: placar, objetos (com cadeado, dona e, no baú da missão rápida, o tempo), missão, tempo e obstáculos.
 function coopSnap(c) {
-  const o = { cs: c.score, ob: c.objs.map((ob) => [ob.k, r1(ob.x), r1(ob.y), ob.n, ob.p]) };
+  const o = { cs: c.score, ob: c.objs.map((ob) => (ob.life ? [ob.k, r1(ob.x), r1(ob.y), ob.n, ob.p, r1(ob.life)] : [ob.k, r1(ob.x), r1(ob.y), ob.n, ob.p])) };
   if (c.missions || c.time) o.co = [c.mi, c.mp.k, c.mp.a, c.mp.b, r1(c.time)];
   if (c.blocks.length) o.bl = c.blocks.map((k) => [k.x, k.y]);
   return o;
@@ -107,7 +107,7 @@ export function updateReplica(R, now) {
   if (m.coop) { // Modo Conexão: placar do desafio e objetos da mesa (espelhados)
     m.coop.streak = a.ra;
     m.coop.score = a.cs || 0;
-    m.coop.objs = (a.ob || []).map(([k, x, y, n, p]) => ({ k, x: W - x, y: H - y, n: n || 0, p: p == null ? -1 : flip(p) }));
+    m.coop.objs = (a.ob || []).map(([k, x, y, n, p, life]) => ({ k, x: W - x, y: H - y, n: n || 0, p: p == null ? -1 : flip(p), life: life || 0 }));
     if (a.co) { // lados trocados: as estrelas "a" (lado 0) do host são as "b" dela
       m.coop.mi = a.co[0];
       m.coop.mp = { k: a.co[1], a: a.co[3], b: a.co[2], w: -1 };

@@ -2,8 +2,8 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.8.4',
-  VERSION_LABEL: 'v0.8 Conexão',
+  VERSION: '0.9.0',
+  VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
@@ -58,12 +58,15 @@ export const CONFIG = {
       heartEvery: 5,                             // um coração aparece na mesa a cada N rebatidas
       bonusEvery: 20, bonusHearts: 5,            // bônus a cada N rebatidas: +N corações
       maxTableHearts: 24,                        // corações desenhados na mesa ao mesmo tempo
+      // Metas (02/12): N rebatidas seguidas fecham a meta e liberam a próxima. Depois da última, modo livre (recorde).
+      metas: [{ n: 10, hearts: 5 }, { n: 20, hearts: 10 }, { n: 30, hearts: 15 }, { n: 40, hearts: 20 }, { n: 50, hearts: 30 }],
     },
     letters: {      // "Cartas que atravessam a distância"
       ball: { start: 210, up: 1.015, max: 420 },
       radius: 14,     // a bola abre o envelope se o centro dela passar a menos disso do centro dele (px)
       afterCard: 0.8, // s depois de fechar a carta, antes do saque
       hearts: 1,      // corações por carta aberta
+      perRound: 3, roundHearts: 5, // rodada: N cartas abertas entregam o "correio" (+N corações)
       maxLen: 140, maxCards: 40, // cartas escritas no jogo (ficam só no celular)
       // Perguntas da cliente. Mensagem íntima não vai aqui (o repositório é público): escrevam em "Nossas cartas".
       cards: [
@@ -117,6 +120,81 @@ export const CONFIG = {
       hearts: 20,               // corações ao completar
     },
   },
+  // Baús com missão surpresa (Modo Conexão, menos na fase secreta): aparecem na mesa de tempos em tempos.
+  // Missão "seguidas": abre com N rebatidas seguidas · "rápida": abre na hora, mas some em quickSecs.
+  // Dentro: corações, uma recompensa (as `chest` só saem daqui) ou uma carta escrita por elas.
+  CHEST: {
+    kinds: ['rally', 'letters', 'sintonia'],
+    first: [20, 35], every: [35, 60], // s de bola em jogo até o 1º baú e entre os baús
+    max: 3,                           // baús por partida
+    streak: [5, 10],                  // rebatidas seguidas pra abrir (sorteado)
+    quick: 0.35, quickSecs: 15,       // chance da missão rápida e quanto tempo o baú fica
+    radius: 14,
+    hearts: [10, 15, 20], item: 0.45, card: 0.2, // chances: recompensa nova · carta delas (o resto é corações)
+  },
+  // Recompensas (02/12, pedido da cliente: "corações pra desbloquear itens especiais"). Os corações só crescem:
+  // cada recompensa abre quando o total chega no `at`. As com `chest` só saem dos baús ("só jogando juntas").
+  REWARDS: {
+    achHearts: 5, // corações por página nova do álbum
+    match: { cpu: { easy: 3, normal: 6, hard: 10 }, cpuLost: 1, local: 3, online: 5 }, // corações por partida competitiva
+    slots: { ball: 'Bolinha', table: 'Mesa', fx: 'Efeito da rebatida', music: 'Trilha da partida' },
+    items: [
+      { id: 'classic', slot: 'ball', icon: '⚪', name: 'Clássica', def: true },
+      { id: 'heart', slot: 'ball', icon: '💗', name: 'Coração', at: 15 },
+      { id: 'gold', slot: 'ball', icon: '🌟', name: 'Dourada', at: 80 },
+      { id: 'pearl', slot: 'ball', icon: '🦪', name: 'Pérola', at: 170 },
+      { id: 'star', slot: 'ball', icon: '⭐', name: 'Estrela', chest: true },
+      { id: 'rose', slot: 'table', icon: '🌹', name: 'Rosa', def: true },
+      { id: 'lilac', slot: 'table', icon: '💜', name: 'Lavanda', at: 30 },
+      { id: 'night', slot: 'table', icon: '🌙', name: 'Noite estrelada', at: 120 },
+      { id: 'sunset', slot: 'table', icon: '🌅', name: 'Pôr do sol', at: 230 },
+      { id: 'garden', slot: 'table', icon: '🌷', name: 'Jardim', chest: true },
+      { id: 'hearts', slot: 'fx', icon: '💕', name: 'Corações', def: true },
+      { id: 'stars', slot: 'fx', icon: '✨', name: 'Estrelinhas', at: 50 },
+      { id: 'petals', slot: 'fx', icon: '🌸', name: 'Pétalas', at: 300 },
+      { id: 'sparkle', slot: 'fx', icon: '💫', name: 'Brilhos', chest: true },
+      { id: 'game', slot: 'music', icon: '🎵', name: 'Clássica', def: true },
+      { id: 'box', slot: 'music', icon: '🎶', name: 'Caixinha de música', at: 400 },
+    ],
+    // Mesas: o que muda em COLORS · pattern: desenho do piso (hearts | stars | flowers)
+    tables: {
+      rose: { pattern: 'hearts' },
+      lilac: { floor: '#2a1f48', floor2: '#3a2c62', table: '#9479da', tableDark: '#6a50b0', tableLight: '#b39ff0', line: '#f6f0ff', pattern: 'hearts' },
+      night: { floor: '#0e1230', floor2: '#ffe9a8', table: '#27307a', tableDark: '#161c52', tableLight: '#3b4796', line: '#ffd23f', net: '#fff6d8', pattern: 'stars' },
+      sunset: { floor: '#3b1530', floor2: '#5c2242', table: '#e9725a', tableDark: '#b84a3a', tableLight: '#ff9d7a', line: '#fff3e6', pattern: 'hearts' },
+      garden: { floor: '#1d3628', floor2: '#ff9ec4', table: '#55b487', tableDark: '#378a62', tableLight: '#7fd3a8', line: '#ffffff', pattern: 'flowers' },
+    },
+  },
+  // Álbum de conquistas (pedido da cliente: "cada missão concluída libera uma página com uma frase").
+  // id → como abre (no código) · how: dica com cadeado · text: a frase da página (a cliente pode trocar).
+  ACHIEVEMENTS: [
+    { id: 'first', icon: '🏓', name: 'Primeiro saque', how: 'Jogar a primeira partida', text: 'Toda história bonita começa com um primeiro saque.' },
+    { id: 'cpu_easy', icon: '🥉', name: 'Primeira vitória', how: 'Vencer a CPU no Fácil', text: 'A primeira de muitas vitórias. Eu sempre torço por você.' },
+    { id: 'cpu_normal', icon: '🥈', name: 'Jogadora de verdade', how: 'Vencer a CPU no Normal', text: 'Você fica linda até concentrada.' },
+    { id: 'cpu_hard', icon: '🥇', name: 'Imbatível', how: 'Vencer a CPU no Difícil', text: 'Ninguém te para. Nem a CPU.' },
+    { id: 'duo', icon: '💞', name: 'Frente a frente', how: 'Jogar uma partida de 2 Jogadoras', text: 'Perder pra você também é ganhar.' },
+    { id: 'online', icon: '🌐', name: 'Mesmo longe, pertinho', how: 'Jogar online', text: 'Quilômetros de distância, uma partida de proximidade.' },
+    { id: 'rally_1', icon: '👣', name: 'Primeiros passos', how: 'Cumprir a meta 1 do "Não deixa cair!"', text: 'Juntas a gente vai mais longe.' },
+    { id: 'rally_2', icon: '🎶', name: 'No mesmo ritmo', how: 'Cumprir a meta 2 do "Não deixa cair!"', text: 'Nosso ritmo combina.' },
+    { id: 'rally_3', icon: '🎯', name: 'Sintonia fina', how: 'Cumprir a meta 3 do "Não deixa cair!"', text: 'A gente se entende sem precisar falar.' },
+    { id: 'rally_4', icon: '🤝', name: 'Inseparáveis', how: 'Cumprir a meta 4 do "Não deixa cair!"', text: 'Uma segura a outra, sempre.' },
+    { id: 'rally_5', icon: '🏆', name: 'Nada derruba a gente', how: 'Cumprir a última meta do "Não deixa cair!"', text: 'Nem a bola, nem a distância.' },
+    { id: 'letter', icon: '💌', name: 'Primeira carta', how: 'Abrir uma carta', text: 'Cada palavra sua atravessa qualquer distância.' },
+    { id: 'letters_round', icon: '📬', name: 'Correio do amor', how: 'Entregar uma rodada de cartas', text: 'Saudade se responde com carinho.' },
+    { id: 'letters_all', icon: '📚', name: 'Todas as cartas lidas', how: 'Ler todas as cartas do jogo', text: 'Já sei muito de você, e quero saber mais.' },
+    { id: 'sintonia_1', icon: '☕', name: 'Primeiros encontros', how: 'Completar o nível 1 da Nossa Sintonia', text: 'Lembra do frio na barriga do começo?' },
+    { id: 'sintonia_2', icon: '🎧', name: 'Sintonia', how: 'Completar o nível 2 da Nossa Sintonia', text: 'Mesmo longe, a gente vibra igual.' },
+    { id: 'sintonia_3', icon: '🤫', name: 'Cumplicidade', how: 'Completar o nível 3 da Nossa Sintonia', text: 'Uma prepara, a outra acerta. Como na vida.' },
+    { id: 'sintonia_4', icon: '🔗', name: 'Conexão', how: 'Completar o nível 4 da Nossa Sintonia', text: 'Nenhum obstáculo é maior que a gente.' },
+    { id: 'sintonia_5', icon: '♾️', name: 'Para sempre', how: 'Completar o nível 5 da Nossa Sintonia', text: 'É com você que eu quero estar.' },
+    { id: 'bridge', icon: '🌉', name: 'Distância não separa', how: 'Completar a fase secreta', text: 'Cada dia longe é um passo a menos até o próximo abraço.' },
+    { id: 'chest_1', icon: '🎁', name: 'Primeiro baú', how: 'Abrir um baú surpresa', text: 'Você é a minha melhor surpresa.' },
+    { id: 'chest_10', icon: '💎', name: 'Caçadoras de tesouro', how: 'Abrir 10 baús', text: 'O meu tesouro é você.' },
+    { id: 'hearts_100', icon: '💗', name: '100 corações', how: 'Juntar 100 corações', text: 'Cem corações e contando.' },
+    { id: 'hearts_500', icon: '💖', name: '500 corações', how: 'Juntar 500 corações', text: 'O nosso amor só cresce.' },
+    { id: 'hearts_1000', icon: '💝', name: '1000 corações', how: 'Juntar 1000 corações', text: 'Mil corações não chegam perto do que eu sinto.' },
+    { id: 'collection', icon: '👑', name: 'Coleção completa', how: 'Liberar todas as recompensas', text: 'Tudo o que eu queria eu já tenho: você.' },
+  ],
   FX: {
     hitStop: 0.035, smashStop: 0.11, pointStop: 0.07, // pausas de impacto (s)
     shakeHit: 1.2, shakeSmash: 7, shakePoint: 4, shakeFinal: 9, // tremor (px lógicos)
@@ -135,7 +213,8 @@ export const CONFIG = {
     // (onda quadrada contínua) soavam ~13 dB acima da rebatida.
     mix: { hit: 1, bounce: 0.55, wall: 0.45, serve: 0.75, smash: 0.8, point: 0.27, matchPoint: 0.3,
            ready: 0.24, rally: 0.19, fire: 0.43, curve: 0.53, freeze: 0.41, ice: 0.3, lose: 0.34,
-           click: 0.5, applause: 1.6, applauseFinal: 2.9 },
+           click: 0.5, applause: 1.6, applauseFinal: 2.9,
+           box: 1.15 }, // trilha "Caixinha de música" (recompensa), sintetizada: -12,3 LUFS, igual à da partida (-12,1)
   },
   NET: {
     prefix: 'pingpow-',                 // Peer ID do host = prefix + código da sala
@@ -177,7 +256,7 @@ export const CONFIG = {
     rotate: 'Gire o celular 📱',
     coop: 'Conexão 💞', coopSub: 'Vocês duas contra o jogo: ou vencem juntas, ou tentam de novo.',
     coopNames: { rally: 'Não deixa cair!', letters: 'Cartas que atravessam a distância', sintonia: 'Nossa Sintonia', bridge: 'Distância não separa 🌉' },
-    coopInfo: { rally: 'Recorde: {n} · ❤️ {h}', letters: '{n} cartas abertas · ❤️ {h}', sintonia: 'Nível {n} de {t} · ❤️ {h}',
+    coopInfo: { rally: 'Meta {i} de {t} · recorde {n}', rallyFree: 'Modo livre · recorde {n}', letters: '{n} cartas abertas · ❤️ {h}', sintonia: 'Nível {n} de {t} · ❤️ {h}',
       bridge: 'Pontes construídas: {n} · ❤️ {h}' },
     secretName: '🔒 Fase secreta', secretInfo: 'Completem os 5 níveis da Nossa Sintonia 💕',
     secretFound: '🌉 Uma fase secreta apareceu no menu Conexão!',
@@ -199,8 +278,29 @@ export const CONFIG = {
     assistHint: 'Cada objeto tem a cor de quem deve pegar: uma prepara, a outra acerta 💕',
     timeUp: 'O tempo acabou 💔', tryAgain: 'Tentar de novo 💕', timeUpSub: 'Nível {n}: {nome}. O progresso de vocês continua salvo.',
     coopHere: '📱 Neste celular', coopHost: '🌐 Online: criar sala', roomMode: 'Modo: {modo}',
-    coopHud: '❤️ {h} · recorde {n}',
-    lettersHud: '💌 cartas · ❤️ {h}',
+    coopHud: '❤️ {h} · recorde {n}', metaHud: 'Meta: {g} seguidas · ❤️ {h}',
+    lettersHud: '💌 {k}/{n} · ❤️ {h}',
+    // Metas do "Não deixa cair!" e rodadas das cartas
+    metaStart: 'Meta {i}: {n} seguidas', metaGoal: 'Façam {n} rebatidas seguidas sem deixar cair 💕',
+    freeStart: 'Modo livre', freeGoal: 'Batam o recorde de vocês: {n} 💕',
+    metaDone: 'Meta cumprida! 💕', metaSub: '{n} rebatidas seguidas · +{h} ❤️', metaNext: 'Próxima meta 💕', metaFree: 'Jogar livre 💕',
+    metaAll: 'Vocês cumpriram todas as metas! 💖',
+    lettersGoal: 'Acertem {n} envelopes: cada um traz uma carta 💌',
+    roundDone: 'Correio entregue! 💌', roundSub: '{n} cartas abertas · +{h} ❤️', roundNext: 'Mais cartas 💌',
+    // Recompensas, álbum e avisos
+    rewardsBtn: '🎁 Recompensas', albumBtn: '📖 Nosso álbum',
+    rewardsTitle: 'Recompensas 🎁', rewardsSub: 'Os corações que vocês ganham juntas liberam recompensas. Toquem numa liberada pra usar.',
+    heartsTotal: '❤️ {h} corações', rewardsNext: 'Próxima: {icon} {nome} com {n} ❤️ (faltam {f})', rewardsAll: 'Vocês liberaram tudo! 👑',
+    itemLocked: '🔒 {n} ❤️', itemChest: '🎁 só no baú', itemUse: 'usar', itemOn: '✓ em uso',
+    albumTitle: 'Nosso álbum 📖', albumCount: '{k} de {t} páginas', albumChests: '🎁 Baús abertos: {n}',
+    duoScore: 'Placar de vocês: {a} {x} × {y} {b}',
+    achNew: '📖 Nova página no álbum!', achSub: '{icon} {nome} · +{h} ❤️', itemNew: '🎁 Nova recompensa!', itemSub: '{icon} {nome}',
+    gain: '+{h} ❤️',
+    // Baús
+    chestSpawn: '🎁 Missão surpresa!', chestStreak: 'Façam {n} rebatidas seguidas e acertem o baú', chestQuick: 'Acertem o baú em {s} segundos!',
+    chestGone: 'O baú sumiu… 💨', chestTitle: '🎁 Vocês abriram um baú!', chestHearts: '+{n} corações ❤️',
+    chestItem: 'Nova recompensa: {icon} {nome}', chestOwned: 'Vocês já tinham {icon} {nome}: virou +{n} ❤️',
+    chestCard: '💌 Uma mensagem de {nome}:', chestHint: 'Ela já está na tela Recompensas 💕', chestGo: 'Continuar 💕',
     cardTitle: '💌 Uma carta pra vocês', cardFrom: '💌 Carta de {nome}',
     cardHint: 'Cada uma responde em voz alta. Depois, toquem em Continuar.', cardGo: 'Continuar 💕',
     myCards: '✍️ Nossas cartas ({n})', cardsTitle: 'Nossas cartas 💌',

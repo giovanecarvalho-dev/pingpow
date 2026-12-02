@@ -4,6 +4,7 @@ import { clamp } from './physics.js';
 import * as fx from './fx.js';
 import * as spr from './sprites.js';
 import { levelOf, radiusOf, progressOf } from './coop.js';
+import * as progress from './progress.js';
 
 const { WORLD: { w: W, h: H }, TABLE: T, COLORS: C, PADDLE, BALL, PLAYERS, RULES, SPRITES } = CONFIG;
 const buf = document.createElement('canvas');
@@ -169,21 +170,47 @@ function drawBridge(c) {
 let meetT = 0, meetOf = null;
 const ease = (k) => k * k * (3 - 2 * k);
 
+// Piso: coraçõezinhos (5×4) em grade alternada, estrelas espalhadas ou florzinhas (mesas das recompensas).
+const MINI_HEART = [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
+const MINI_FLOWER = [[1, 0], [0, 1], [2, 1], [1, 2]];
+function drawFloor(b, L) {
+  if (L.pattern === 'stars') {
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 150; i++) {
+      const x = Math.floor(rnd() * W), y = Math.floor(rnd() * H), big = rnd() < 0.15;
+      b.globalAlpha = big ? 0.9 : 0.25 + rnd() * 0.5;
+      b.fillStyle = L.floor2;
+      b.fillRect(x, y, 1, 1);
+      if (big) { b.fillRect(x - 1, y, 3, 1); b.fillRect(x, y - 1, 1, 3); }
+    }
+    b.globalAlpha = 1;
+    return;
+  }
+  const flower = L.pattern === 'flowers';
+  for (let y = 4, row = 0; y < H; y += 16, row++) {
+    for (let x = 4 + (row % 2) * 10; x < W; x += 20) {
+      b.fillStyle = L.floor2;
+      for (const [dx, dy] of flower ? MINI_FLOWER : MINI_HEART) b.fillRect(x + dx, y + dy, 1, 1);
+      if (flower) { b.fillStyle = '#ffd23f'; b.fillRect(x + 1, y + 1, 1, 1); }
+    }
+  }
+}
+
+// Cores da mesa em uso (recompensa) por cima da paleta padrão.
+const tableLook = () => ({ ...C, ...(CONFIG.REWARDS.tables[progress.using('table')] || {}) });
+
 function drawBackground(b) {
   if (theme === 'bridge') { drawCities(b); return; }
-  b.fillStyle = C.floor;
+  const L = tableLook();
+  b.fillStyle = L.floor;
   b.fillRect(0, 0, W, H);
   const arena = spr.anim('arena_bg');
-  barTop = barBottom = C.floor;
-  if (arena) { // piso da arte; a mesa e a rede continuam por código
+  barTop = barBottom = L.floor;
+  if (arena && progress.using('table') === 'rose') { // piso da arte (só na mesa padrão); a mesa e a rede continuam por código
     b.drawImage(arena.img, 0, 0, W, H);
     [barTop, barBottom] = edgeColors(arena.img);
   } else {
-    b.fillStyle = C.floor2; // piso com coraçõezinhos (5×4) em grade alternada
-    const mini = [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
-    for (let y = 4, row = 0; y < H; y += 16, row++) {
-      for (let x = 4 + (row % 2) * 10; x < W; x += 20) for (const [dx, dy] of mini) b.fillRect(x + dx, y + dy, 1, 1);
-    }
+    drawFloor(b, L);
     const light = b.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 300); // holofote + vinheta
     light.addColorStop(0, 'rgba(255,255,255,.07)');
     light.addColorStop(0.55, 'rgba(0,0,0,0)');
@@ -193,14 +220,14 @@ function drawBackground(b) {
   }
   b.fillStyle = 'rgba(0,0,0,.35)'; // sombra da mesa
   b.fillRect(T.x + 6, T.y + 8, T.w, T.h);
-  b.fillStyle = C.tableDark; // frente da mesa (espessura)
+  b.fillStyle = L.tableDark; // frente da mesa (espessura)
   b.fillRect(T.x, T.y + T.h, T.w, 5);
-  b.fillStyle = C.table;
+  b.fillStyle = L.table;
   b.fillRect(T.x, T.y, T.w, T.h);
-  b.fillStyle = C.tableLight; // brilho suave na metade de cima
+  b.fillStyle = L.tableLight; // brilho suave na metade de cima
   b.fillRect(T.x + 2, T.y + 2, T.w - 4, 1);
   for (let i = 0; i < 6; i++) b.fillRect(T.x + 30 + i * 32, T.y + 12 + i * 9, 18, 1);
-  b.fillStyle = C.line;
+  b.fillStyle = L.line;
   b.fillRect(T.x, T.y, T.w, 2);
   b.fillRect(T.x, T.y + T.h - 2, T.w, 2);
   b.fillRect(T.x, T.y, 2, T.h);
@@ -209,7 +236,7 @@ function drawBackground(b) {
   const ny = T.y + T.h / 2;
   b.fillStyle = C.netShadow;
   b.fillRect(T.x - 4, ny + 1, T.w + 8, 4);
-  b.fillStyle = C.net;
+  b.fillStyle = L.net;
   b.fillRect(T.x - 4, ny - 2, T.w + 8, 3);
   b.fillStyle = 'rgba(0,0,0,.18)'; // trama da rede
   for (let x = T.x - 4; x < T.x + T.w + 4; x += 2) b.fillRect(x, ny - 1, 1, 1);
@@ -379,15 +406,15 @@ function drawBall(m) {
   if (m.phase === 'over' || m.phase === 'point') { trail.length = 0; return; } // a bola "explodiu" no ponto
   const serving = m.phase === 'serve';
   const z = serving ? Math.abs(Math.sin(time * 8)) * 8 : b.z; // no saque ela quica na mão
-  const fast = b.speed > BALL.maxSpeed * 0.62;
-  if (!serving && (b.smash || b.curve || fast)) {
+  const fast = b.speed > BALL.maxSpeed * 0.62, skin = progress.using('ball'), skinTrail = SKIN_TRAIL[skin];
+  if (!serving && (b.smash || b.curve || fast || (skinTrail && b.speed > 0))) {
     trail.push({ x: b.x, y: b.y });
     if (trail.length > 9) trail.shift();
   } else trail.length = 0;
   trail.forEach((t, i) => {
     const k = (i + 1) / trail.length;
-    const color = b.smash ? (i % 2 ? C.fire : C.fire2) : b.curve ? (i % 2 ? C.curve : C.curve2) : '#ffffff';
-    g.globalAlpha = k * (b.smash || b.curve ? 0.7 : 0.35);
+    const color = b.smash ? (i % 2 ? C.fire : C.fire2) : b.curve ? (i % 2 ? C.curve : C.curve2) : skinTrail || '#ffffff';
+    g.globalAlpha = k * (b.smash || b.curve ? 0.7 : skinTrail ? 0.45 : 0.35);
     disc(t.x, t.y, Math.max(1, Math.round(BALL.radius * k)), color);
   });
   g.globalAlpha = 1;
@@ -398,8 +425,9 @@ function drawBall(m) {
   g.fillRect(sx - 2, sy - 2, 5, 5);
   const r = BALL.radius + (z > 9 ? 1 : 0);
   const col = b.smash ? (Math.floor(time * 24) % 2 ? C.fire2 : '#fff') : b.curve ? '#f3e0ff' : C.ball;
-  const ballSpr = spr.anim('ball');
-  if (ballSpr && !(b.smash && col === C.fire2)) spr.drawAnim(g, ballSpr, 0, b.x, b.y); // no smash, pisca com o fogo
+  const ballSpr = spr.anim('ball'), flick = b.smash && col === C.fire2; // no smash, pisca com o fogo
+  if (skin !== 'classic' && !flick) drawBallSkin(skin, b.x, b.y, r, serving);
+  else if (ballSpr && !flick) spr.drawAnim(g, ballSpr, 0, b.x, b.y);
   else {
     disc(b.x, b.y, r, col);
     g.fillStyle = 'rgba(0,0,0,.18)';
@@ -418,6 +446,33 @@ function drawBall(m) {
       const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
       g.fillRect(Math.round(b.x + Math.cos(a) * rr), Math.round(b.y + Math.sin(a) * rr), 1, 1);
     }
+  }
+}
+
+// Bolinhas das recompensas (no lugar da clássica e do ball.png).
+const SKIN_TRAIL = { heart: '#ff9ec4', gold: '#ffd23f', pearl: '#e6d3ff', star: '#ffe27a' };
+let starImg = null;
+function drawBallSkin(skin, x, y, r, serving) {
+  const cx = Math.round(x), cy = Math.round(y);
+  if (skin === 'heart') g.drawImage(heartImg, cx - 4, cy - 4);
+  else if (skin === 'star') {
+    starImg = starImg || pixelArt(['....O....', '...OYO...', 'OOOOYOOOO', 'OYYYWYYYO', '.OYYYYYO.', '..OYYYO..', '.OYYOYYO.', '.OYO.OYO.', '.OO...OO.'],
+      { O: '#8a5a00', Y: '#ffd23f', W: '#fff6c2' });
+    g.drawImage(starImg, cx - 4, cy - 4);
+  } else if (skin === 'gold') {
+    disc(cx, cy, r, '#c98a00');
+    disc(cx, cy, r - 1, '#ffd23f');
+    g.fillStyle = '#fff6c2';
+    g.fillRect(cx - 2, cy - 2, 2, 1);
+    if (!serving && Math.random() < 0.35) fx.burst(x, y, 1, ['#ffd23f', '#fff6c2', '#fff'], { shape: 'spark', speed: [4, 18], life: [0.25, 0.45] });
+  } else { // pérola
+    disc(cx, cy, r, '#f6eefc');
+    g.fillStyle = '#d6c2ef';
+    g.fillRect(cx, cy + r - 2, r - 1, 1); g.fillRect(cx + r - 2, cy, 1, r - 1);
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx - 2, cy - 2, 2, 2);
+    g.fillStyle = '#ffc2e6';
+    g.fillRect(cx + 1, cy - 2, 1, 1);
   }
 }
 
@@ -511,7 +566,10 @@ const OBJ_ART = {
   plane: pixelArt(['..........OO', '........OOWO', '......OOWWO.', '....OOWWWWO.', '..OOWWWWWO..', 'OOWWWWWWO...',
     '..OOBBWWO...', '....OBBO....', '.....OO.....'], { O: '#3a2b6b', W: '#ffffff', B: '#c8d4ff' }),
 };
-const OBJ_SPRITE = { heart: 'heart', letter: 'envelope', flower: 'flower', star: 'star', plane: 'plane' };
+// Baú surpresa (12×10): madeira rosa com fechadura dourada.
+OBJ_ART.chest = pixelArt(['.OOOOOOOOOO.', 'OPPPPYYPPPPO', 'OPLPPYYPPLPO', 'OOOOOYYOOOOO', 'OPPPYOOYPPPO', 'OPPPYOWYPPPO',
+  'OPPPYYYYPPPO', 'OPPPPYYPPPPO', 'ODDDDDDDDDDO', 'OOOOOOOOOOOO'], { O: '#3b1d2e', P: '#c2569a', L: '#e58cc0', Y: '#ffd23f', W: '#fff6c2', D: '#8e3a6e' });
+const OBJ_SPRITE = { heart: 'heart', letter: 'envelope', flower: 'flower', star: 'star', plane: 'plane', chest: 'chest' };
 const lockImg = pixelArt(['.OOO.', '.O.O.', 'OOOOO', 'OYYYO', 'OYOYO', 'OOOOO'], { O: '#3b1d2e', Y: '#ffd23f' });
 // Obstáculo: caixinha de presente (11×8, em 2× = 22×16, o tamanho da colisão).
 const giftImg = pixelArt(['....O.O....', '...ORORO...', 'OOOOOROOOOO', 'OPPPPRPPPPO', 'OPPPPRPPPPO', 'OLLLLRLLLLO',
@@ -553,9 +611,30 @@ function drawObjs(m, dt) {
     else if (art) g.drawImage(art, x - art.width, y - art.height, art.width * 2, art.height * 2);
     g.globalAlpha = 1;
     if (locked) { const l = spr.anim('lock'); if (l) spr.drawAnim(g, l, 0, x + 10, y - 7); else g.drawImage(lockImg, x + 5, y - 13, 10, 12); }
-    else if (Math.random() < dt * 4) fx.burst(x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 20, 1, ['#fff', '#ffd23f'], { speed: [2, 10], life: [0.3, 0.6] });
+    if (o.k === 'chest') chestInfo(o, x, y, locked, m);
+    if (!locked && Math.random() < dt * 4) fx.burst(x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 20, 1, ['#fff', '#ffd23f'], { speed: [2, 10], life: [0.3, 0.6] });
   }
 }
+// Baú: quantas rebatidas seguidas faltam (com cadeado) ou o tempo da missão rápida (pontinhos dourados que somem).
+function chestInfo(o, x, y, locked, m) {
+  if (locked) {
+    g.font = `9px "${CONFIG.FONT}", system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.fillStyle = '#3b1d2e';
+    g.fillText(String(Math.max(0, o.n - m.rally)), x + 11, y + 10);
+    g.fillStyle = '#ffd23f';
+    g.fillText(String(Math.max(0, o.n - m.rally)), x + 10, y + 9);
+    return;
+  }
+  if (!o.life) return;
+  const k = Math.min(1, o.life / CONFIG.CHEST.quickSecs), n = 24, blink = o.life < 4 && Math.floor(time * 6) % 2;
+  g.fillStyle = blink ? '#ff4f8b' : '#ffd23f';
+  for (let i = 0; i < Math.ceil(n * k); i++) {
+    const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
+    g.fillRect(Math.round(x + Math.cos(a) * 17), Math.round(y + Math.sin(a) * 17), 1, 1);
+  }
+}
+
 const tableHearts = []; // corações que aparecem na mesa durante a sequência ("Não deixa cair!")
 
 export function addTableHeart(x, y) {

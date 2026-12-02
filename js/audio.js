@@ -110,14 +110,73 @@ function startTrack() {
   track = { name: wantTrack, src, gain: gn };
 }
 
-// name: 'menu' | 'game' | 'win' | null (silêncio)
+// name: 'menu' | 'game' | 'win' | 'box' (recompensa: caixinha de música) | null (silêncio)
 export function music(name) {
   const k = name ? 'music_' + name : null;
   if (k === wantTrack) return;
   wantTrack = k;
   wantRate = 1;
+  if (k === 'music_box') makeMusicBox();
   startTrack();
 }
+
+// ---------- Trilha "Caixinha de música" (recompensa) ----------
+// Valsa original em dó maior, sintetizada no aparelho (sem arquivo): melodia aguda e arpejo no grave, 16 compassos em loop.
+const BOX = {
+  bpm: 84,
+  chords: [[48, 55, 64], [45, 52, 60], [41, 48, 57], [43, 50, 59], [48, 55, 64], [40, 47, 55], [41, 48, 57], [43, 50, 59],
+    [45, 52, 60], [40, 47, 55], [41, 48, 57], [48, 55, 64], [38, 45, 53], [43, 50, 59], [48, 55, 64], [43, 50, 59]],
+  // 3 tempos por compasso (0 = segura a nota anterior)
+  melody: [[76, 79, 84], [83, 81, 76], [77, 81, 84], [83, 0, 79], [76, 79, 84], [83, 79, 76], [77, 76, 74], [74, 0, 0],
+    [72, 76, 81], [79, 76, 71], [77, 81, 84], [84, 79, 76], [77, 74, 81], [79, 83, 86], [84, 0, 0], [79, 77, 74]],
+};
+let boxBusy = false;
+function makeMusicBox() {
+  if (!ac || buffers.music_box || boxBusy) return;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) return;
+  boxBusy = true;
+  const rate = ac.sampleRate, beat = 60 / BOX.bpm, loop = BOX.melody.length * 3 * beat, tail = 2.5;
+  const oac = new OAC(1, Math.ceil((loop + tail) * rate), rate);
+  const out = oac.createGain();
+  out.gain.value = MIX.box;
+  out.connect(oac.destination);
+  const hz = (n) => 440 * 2 ** ((n - 69) / 12);
+  // Nota de caixinha: senoide + 2ª harmônica (brilho), ataque rápido e decaimento longo.
+  const note = (n, t, vol, decay) => {
+    for (const [mul, a] of [[1, 1], [2, 0.32], [4.2, 0.06]]) {
+      const o = oac.createOscillator(), g = oac.createGain();
+      o.frequency.value = hz(n) * mul;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol * a, t + 0.004);
+      g.gain.setTargetAtTime(0, t + 0.004, decay / mul);
+      o.connect(g).connect(out);
+      o.start(t); o.stop(t + decay * 5);
+    }
+  };
+  BOX.chords.forEach(([r, f, th], bar) => {
+    const t0 = bar * 3 * beat;
+    [r, f, th + 12, f, th + 12, f].forEach((n, i) => note(n, t0 + (i * beat) / 2, i ? 0.11 : 0.17, i ? 0.45 : 0.8)); // arpejo em colcheias
+    BOX.melody[bar].forEach((n, i) => { if (n) note(n, t0 + i * beat, 0.26, 0.7); });
+  });
+  const done = (b) => {
+    // Loop sem emenda: o fim das notas que passa do loop volta pro começo.
+    const d = b.getChannelData(0), n = Math.round(loop * rate), buf = ac.createBuffer(1, n, rate), o = buf.getChannelData(0);
+    o.set(d.subarray(0, n));
+    for (let i = n; i < d.length; i++) o[i - n] += d[i];
+    buffers.music_box = buf;
+    boxBusy = false;
+    if (wantTrack === 'music_box' && !track) startTrack();
+  };
+  try {
+    const p = oac.startRendering();
+    if (p && p.then) p.then(done, () => { boxBusy = false; });
+    else oac.oncomplete = (e) => done(e.renderedBuffer); // Safari antigo
+  } catch { boxBusy = false; }
+}
+
+// Só pros testes (?debug=1): a trilha pedida e se a caixinha de música já foi gerada.
+export const debugMusic = () => ({ want: wantTrack, box: !!buffers.music_box });
 
 export function musicRate(r) {
   wantRate = r;

@@ -57,6 +57,10 @@
     <button class="chip" data-level="hard" data-text="hard"></button>
   </div>
   <button class="big" id="btn-online" data-text="online"></button>
+  <div class="row" id="extras">
+    <button class="chip" id="btn-rewards" data-text="rewardsBtn"></button>
+    <button class="chip" id="btn-album" data-text="albumBtn"></button>
+  </div>
   <footer><button class="icon btn-sound" aria-label="Som">🔊</button><span id="version"></span></footer>
 </section>
 
@@ -88,8 +92,23 @@
 <section class="screen dim" id="screen-card" hidden>
   <div class="card" id="card-2"><p class="card-from"></p><p class="card-text"></p></div>
   <div class="card" id="card-1"><p class="card-from"></p><p class="card-text"></p></div>
-  <p class="label hint" data-text="cardHint"></p>
+  <p class="label hint" id="card-hint" data-text="cardHint"></p>
   <button class="big" id="btn-card-go" data-text="cardGo"></button>
+</section>
+
+<section class="screen dim" id="screen-rewards" hidden>
+  <h2 data-text="rewardsTitle"></h2>
+  <p class="label sub" data-text="rewardsSub"></p>
+  <div class="label" id="rewards-stats"></div>
+  <div class="col" id="rewards-list"></div>
+  <button class="big" id="btn-rewards-back" data-text="back"></button>
+</section>
+
+<section class="screen dim" id="screen-album" hidden>
+  <h2 data-text="albumTitle"></h2>
+  <div class="label" id="album-stats"></div>
+  <div class="pages" id="album-pages"></div>
+  <button class="big" id="btn-album-back" data-text="back"></button>
 </section>
 
 <section class="screen online" id="screen-online" hidden>
@@ -128,6 +147,7 @@
   <div class="hero"><div class="rays"></div><div class="portrait" id="over-portrait"></div></div>
   <h2 id="over-msg"></h2>
   <p class="label" id="over-score"></p>
+  <p class="label" id="over-gain"></p>
   <p class="label" id="over-note"></p>
   <button class="big" id="btn-rematch" data-text="rematch"></button>
   <button class="big" id="btn-over-menu" data-text="menu"></button>
@@ -145,6 +165,7 @@
 
 <div id="net-wait" hidden><p class="blink" data-text="reconnecting"></p><button class="big" id="btn-net-menu" data-text="menu"></button></div>
 <div id="notice" hidden></div>
+<div id="unlock" hidden><b></b><small></small></div>
 <button id="update" hidden data-text="update"></button>
 <div id="rotate" hidden><p data-text="rotate"></p></div>
 <div id="install-hint" hidden><span data-text="install"></span><button class="icon" id="btn-hint-close" aria-label="Fechar">✕</button></div>

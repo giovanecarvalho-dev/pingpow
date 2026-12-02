@@ -3,13 +3,14 @@ import { CONFIG } from './config.js';
 import { drawPortrait } from './render.js';
 import { anim } from './sprites.js';
 import { progressOf } from './coop.js';
+import * as progress from './progress.js';
 
-const { TEXTS, PLAYERS, POWERS, NET, COOP } = CONFIG;
+const { TEXTS, PLAYERS, POWERS, NET, COOP, ACHIEVEMENTS, REWARDS } = CONFIG;
 const $ = (id) => document.getElementById(id);
 const screens = {
   boot: $('screen-boot'), menu: $('screen-menu'), pause: $('screen-pause'), over: $('screen-over'), sound: $('screen-sound'),
   online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
-  card: $('screen-card'), cards: $('screen-cards'),
+  card: $('screen-card'), cards: $('screen-cards'), album: $('screen-album'), rewards: $('screen-rewards'),
 };
 const POWER_ICON = { smash: '🔥', curve: '🌀', freeze: '❄️' };
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
@@ -24,20 +25,28 @@ function save(k, v) { try { localStorage.setItem(k, v); } catch { /* sem storage
 
 export function getWho() { const w = load(STORE_KEY); return w === 'b' ? 'b' : 'a'; }
 
-// Modo Conexão: recorde de cada desafio e corações das duas (somados em todos os desafios), guardados no celular.
-export function loadCoopStats(kind) {
-  return { best: +load(COOP_KEY + 'best.' + kind) || 0, hearts: +load(COOP_KEY + 'hearts') || 0 };
+// Modo Conexão: recorde de cada desafio (os corações ficam no progress.js), guardado no celular.
+export function loadCoopStats(kind) { return { best: +load(COOP_KEY + 'best.' + kind) || 0 }; }
+export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.best); }
+
+// Nível com que cada desafio começa: no "Não deixa cair!", a próxima meta (depois da última, o modo livre).
+export const startLevel = (kind, lvl = 1) => (kind === 'rally' ? Math.min(progress.metaDone('rally') + 1, COOP.rally.metas.length + 1) : lvl);
+// "Meta 2: 20 seguidas" ou "Modo livre".
+function metaName(lvl) {
+  const mt = COOP.rally.metas[lvl - 1];
+  return mt ? TEXTS.metaStart.replace('{i}', lvl).replace('{n}', mt.n) : TEXTS.freeStart;
 }
-export function saveCoopStats(kind, st) { save(COOP_KEY + 'best.' + kind, st.best); save(COOP_KEY + 'hearts', st.hearts); }
 
 function coopInfo() {
   const total = COOP.sintonia.levels.length, secret = loadCoopStats('sintonia').best > total; // fez os 5 níveis
+  const h = progress.hearts(), metas = COOP.rally.metas.length, meta = progress.metaDone('rally');
   for (const b of document.querySelectorAll('[data-coop]')) {
     const kind = b.dataset.coop, st = loadCoopStats(kind), locked = kind === 'bridge' && !secret;
     b.disabled = locked;
     b.querySelector('.nm').textContent = locked ? TEXTS.secretName : TEXTS.coopNames[kind];
     b.querySelector('small').textContent = locked ? TEXTS.secretInfo
-      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', st.hearts);
+      : kind === 'rally' ? (meta >= metas ? TEXTS.coopInfo.rallyFree : TEXTS.coopInfo.rally).replace('{i}', meta + 1).replace('{t}', metas).replace('{n}', st.best)
+      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', h);
   }
   $('btn-cards').textContent = TEXTS.myCards.replace('{n}', loadCards().length);
 }
@@ -87,14 +96,16 @@ function initCards() {
   $('btn-cards-back').onclick = () => { coopInfo(); show('coop'); };
 }
 
-// Carta aberta: no mesmo celular aparece duas vezes, uma girada pra quem está do outro lado.
-export function showCard(text, title, local) {
+// Carta aberta (ou baú): no mesmo celular aparece duas vezes, uma girada pra quem está do outro lado.
+export function showCard(text, title, local, hint = TEXTS.cardHint) {
   for (const id of ['card-1', 'card-2']) {
     const el = $(id);
     el.querySelector('.card-from').textContent = title;
     el.querySelector('.card-text').textContent = text;
   }
   $('card-2').hidden = !local;
+  $('card-hint').textContent = hint;
+  $('card-hint').hidden = !hint;
   show('card');
 }
 
@@ -215,6 +226,11 @@ export function initUI(h) {
   initOnline(h);
   initCoop(h);
   initCards();
+  $('btn-album').onclick = () => { renderAlbum(); progress.markSeen('ach'); refreshBadges(); show('album'); screens.album.scrollTop = 0; };
+  $('btn-album-back').onclick = () => show('menu');
+  $('btn-rewards').onclick = () => { renderRewards(h); progress.markSeen('items'); refreshBadges(); show('rewards'); screens.rewards.scrollTop = 0; };
+  $('btn-rewards-back').onclick = () => show('menu');
+  refreshBadges();
   addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('button')) h.click(); });
 }
 
@@ -256,14 +272,15 @@ function initCoop(h) {
     levels.after(where);
     where.hidden = false;
   });
-  $('btn-coop-here').onclick = () => h.coop(coopKind, lvl);
+  $('btn-coop-here').onclick = () => h.coop(coopKind, startLevel(coopKind, lvl));
   $('btn-coop-host').onclick = () => {
-    const lv = coopKind === 'sintonia' ? ' · ' + TEXTS.levelItem.replace('{n}', lvl).replace('{nome}', COOP.sintonia.levels[lvl - 1].name) : '';
+    const lv = coopKind === 'sintonia' ? ' · ' + TEXTS.levelItem.replace('{n}', lvl).replace('{nome}', COOP.sintonia.levels[lvl - 1].name)
+      : coopKind === 'rally' ? ' · ' + metaName(startLevel('rally')) : '';
     $('host-mode').textContent = TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind] + lv);
     $('host-mode').hidden = false;
     hostBack = 'coop';
     show('host');
-    h.onlineHost(coopKind, lvl);
+    h.onlineHost(coopKind, startLevel(coopKind, lvl));
   };
   $('btn-coop-back').onclick = () => show('menu');
 }
@@ -354,6 +371,95 @@ export function rematchWait(name) {
 }
 
 export function overNote(text) { $('over-note').textContent = text; }
+export function overGain(text) { $('over-gain').textContent = text; }
+
+// Aviso de página nova no álbum ou recompensa nova: um de cada vez, por cima de tudo, sem bloquear o toque.
+const unlocks = [];
+let unlockBusy = false;
+export function unlockBanner(title, sub) {
+  unlocks.push([title, sub]);
+  if (!unlockBusy) nextUnlock();
+}
+function nextUnlock() {
+  const el = $('unlock'), it = unlocks.shift();
+  unlockBusy = !!it;
+  if (!it) { el.hidden = true; return; }
+  el.querySelector('b').textContent = it[0];
+  el.querySelector('small').textContent = it[1];
+  el.hidden = false;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  setTimeout(nextUnlock, 2600);
+}
+
+// Placar das duas (2 Jogadoras e online), ou '' se ainda não jogaram.
+export function duoLine() {
+  if (!progress.hasDuo()) return '';
+  const d = progress.duo();
+  return TEXTS.duoScore.replace('{a}', PLAYERS.a.name).replace('{x}', d.a).replace('{y}', d.b).replace('{b}', PLAYERS.b.name);
+}
+
+// Pontinho de "novo" nos botões do álbum e das recompensas.
+export function refreshBadges() {
+  const u = progress.unseen();
+  $('btn-album').classList.toggle('new', u.ach);
+  const r = $('btn-rewards');
+  if (r) r.classList.toggle('new', u.items);
+}
+
+// ---------- Recompensas ----------
+// Por tipo (bolinha, mesa, efeito, trilha): liberadas dá pra usar; as outras mostram quantos corações faltam ou "só no baú".
+function renderRewards(h) {
+  const hearts = progress.hearts(), nx = progress.nextItem();
+  const lines = [TEXTS.heartsTotal.replace('{h}', hearts),
+    nx ? TEXTS.rewardsNext.replace('{icon}', nx.icon).replace('{nome}', nx.name).replace('{n}', nx.at).replace('{f}', nx.at - hearts) : TEXTS.rewardsAll];
+  $('rewards-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  $('rewards-list').replaceChildren(...Object.entries(REWARDS.slots).map(([slot, title]) => {
+    const box = document.createElement('div'), lbl = document.createElement('p'), row = document.createElement('div');
+    box.className = 'slot';
+    lbl.className = 'label'; lbl.textContent = title;
+    row.className = 'items';
+    const on = progress.using(slot);
+    row.append(...REWARDS.items.filter((it) => it.slot === slot).map((it) => {
+      const b = document.createElement('button'), ic = document.createElement('span'), nm = document.createElement('span'), st = document.createElement('small');
+      const owned = progress.owns(it);
+      b.className = 'item' + (owned ? '' : ' locked') + (it.id === on ? ' on' : '');
+      b.dataset.item = it.id;
+      ic.className = 'ic'; ic.textContent = it.icon;
+      nm.textContent = it.name;
+      st.textContent = it.id === on ? TEXTS.itemOn : owned ? TEXTS.itemUse : it.chest ? TEXTS.itemChest : TEXTS.itemLocked.replace('{n}', it.at);
+      b.disabled = !owned;
+      b.onclick = () => { if (progress.equip(it.id)) { h.look(slot); renderRewards(h); } };
+      b.append(ic, nm, st);
+      return b;
+    }));
+    box.append(lbl, row);
+    return box;
+  }));
+}
+
+// ---------- Álbum de conquistas ----------
+const fmtDate = (t) => { const d = new Date(t); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+function renderAlbum() {
+  const lines = [TEXTS.albumCount.replace('{k}', progress.achCount()).replace('{t}', ACHIEVEMENTS.length) + ' · ' + TEXTS.heartsTotal.replace('{h}', progress.hearts())];
+  const duo = duoLine();
+  if (duo) lines.push(duo);
+  if (progress.chests()) lines.push(TEXTS.albumChests.replace('{n}', progress.chests()));
+  $('album-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  $('album-pages').replaceChildren(...ACHIEVEMENTS.map((a) => {
+    const at = progress.achAt(a.id), pg = document.createElement('div');
+    pg.className = 'page' + (at ? '' : ' locked');
+    const ic = document.createElement('span'), nm = document.createElement('b'), tx = document.createElement('p'), sm = document.createElement('small');
+    ic.className = 'ic';
+    ic.textContent = at ? a.icon : '🔒';
+    nm.textContent = a.name;
+    tx.textContent = at ? a.text : a.how;
+    sm.textContent = at ? fmtDate(at) : '';
+    pg.append(ic, nm, tx, sm);
+    return pg;
+  }));
+}
 
 export function rematchAsk(name) { $('over-note').textContent = fill(TEXTS.rematchAsk, name); }
 
@@ -368,6 +474,7 @@ export function show(name) {
   $('cpu-levels').hidden = true;
   $('coop-where').hidden = true;
   $('coop-levels').hidden = true;
+  if (name === 'menu') refreshBadges();
 }
 
 export function setHud(m, visible) {
@@ -376,7 +483,7 @@ export function setHud(m, visible) {
   if (!m) return;
   hud.classList.toggle('local', m.mode === 'local');
   hud.classList.toggle('coop', !!m.coop);
-  hud.classList.toggle('sintonia', !!m.coop && (m.coop.kind === 'sintonia' || m.coop.kind === 'bridge')); // com barra de progresso
+  hud.classList.toggle('sintonia', !!m.coop && (m.coop.goal > 0 || !!m.coop.missions)); // com barra de progresso (meta, rodada, nível, ponte)
   $('net-ping').hidden = m.mode !== 'online';
   for (const s of [0, 1]) {
     const key = m.keys[s];
@@ -387,14 +494,15 @@ export function setHud(m, visible) {
 }
 
 // pw: estado dos poderes ({ bar:[n,n], stored:[p|null, p|null] }) ou null · cpu: [bool, bool] lados da CPU
-// co: { best, hearts } do Modo Conexão (o placar é a sequência das duas juntas).
+// co: { best } do Modo Conexão (o placar é a sequência das duas juntas; os corações vêm do progress.js).
 export function updateHud(m, pw, cpu = [false, false], co = null) {
   if (m.coop) {
-    const c = m.coop, h = co ? co.hearts : 0;
+    const c = m.coop, h = progress.hearts();
     const n = String(c.kind === 'letters' ? c.score : m.rally);
-    const info = c.kind === 'letters' ? TEXTS.lettersHud.replace('{h}', h)
+    const info = c.kind === 'letters' ? TEXTS.lettersHud.replace('{k}', c.score).replace('{n}', c.goal).replace('{h}', h)
       : c.kind === 'sintonia' ? sintoniaInfo(c, h)
       : c.kind === 'bridge' ? (c.time > 0 ? TEXTS.timeHud.replace('{s}', Math.ceil(c.time)) : '') + TEXTS.bridgeHud.replace('{p}', Math.floor(progressOf(c) * 100))
+        : c.goal ? TEXTS.metaHud.replace('{g}', c.goal).replace('{h}', h)
         : TEXTS.coopHud.replace('{h}', h).replace('{n}', Math.max(co ? co.best : 0, m.rally));
     const wd = Math.round(progressOf(c) * 100) + '%'; // barra de sintonia (pontos ou missões)
     for (const s of [0, 1]) {
@@ -448,6 +556,7 @@ export function showOver(m, name) {
   const key = m.keys[m.winner];
   $('over-msg').textContent = fill(CONFIG.WIN_MESSAGE, name);
   $('over-score').textContent = `${m.score[0]} × ${m.score[1]}`;
+  $('over-gain').textContent = '';
   const box = $('over-portrait');
   box.textContent = '';
   box.parentElement.classList.remove('duo');
@@ -471,6 +580,7 @@ function sintoniaInfo(c, h) {
 export function showCoopOver(m, title, sub, next) {
   $('over-msg').textContent = title;
   $('over-score').textContent = sub;
+  $('over-gain').textContent = '';
   const box = $('over-portrait');
   box.textContent = '';
   box.parentElement.classList.add('duo');

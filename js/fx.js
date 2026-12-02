@@ -18,7 +18,7 @@ export function burst(x, y, n, colors, o = {}) {
       x: x + rnd(o.jitter ?? 0) * (Math.random() - 0.5), y: y + rnd(o.jitter ?? 0) * (Math.random() - 0.5),
       vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: rnd(o.life ?? [0.25, 0.6]),
       size: Math.round(rnd(o.size ?? [1, 2])), color: colors[(Math.random() * colors.length) | 0],
-      grav: o.grav ?? 0, drag: o.drag ?? 3, shrink: o.shrink ?? true, heart: !!o.heart,
+      grav: o.grav ?? 0, drag: o.drag ?? 3, shrink: o.shrink ?? true, heart: !!o.heart, shape: o.shape || null,
     });
   }
 }
@@ -88,8 +88,25 @@ function miniHeart(g, x, y, s) {
   for (const [dx, dy] of MINI) g.fillRect(ox + dx * s, oy + dy * s, s, s);
 }
 
+// Estrelinha (5 pixels em cruz + pontas) e brilho (cruz que pisca) dos efeitos de rebatida das recompensas.
+const STAR = [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [3, 3]];
+function drawShape(g, p, k) {
+  const x = Math.round(p.x), y = Math.round(p.y);
+  g.globalAlpha = k > 0.75 ? 0.5 : 1;
+  g.fillStyle = p.color;
+  if (p.shape === 'star') { for (const [dx, dy] of STAR) g.fillRect(x - 2 + dx, y - 2 + dy, 1, 1); return; }
+  if (p.shape === 'spark') { // cruz que cresce e encolhe
+    const r = Math.round(1 + Math.sin(k * Math.PI) * 2);
+    g.fillRect(x - r, y, r * 2 + 1, 1); g.fillRect(x, y - r, 1, r * 2 + 1);
+    return;
+  }
+  // pétala: 2×1 que gira (deitada/em pé) enquanto cai
+  if (Math.floor(p.t * 8 + p.x) % 2) g.fillRect(x, y, 2, 1); else g.fillRect(x, y, 1, 2);
+}
+
 function drawPart(g, p) {
   const k = p.t / p.life;
+  if (p.shape) { drawShape(g, p, k); return; }
   if (p.heart) {
     g.globalAlpha = p.conf != null || !p.shrink ? 1 : k > 0.7 ? 0.5 : 1;
     g.fillStyle = p.color;

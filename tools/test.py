@@ -54,8 +54,9 @@ def vis(i): return f'!document.getElementById("{i}").hidden'
 def hid(i): return f'document.getElementById("{i}").hidden'
 SCORE = ['expect', '/\\d+ × \\d+/.test(document.getElementById("over-score").textContent)', 'placar final']
 # Espera o jogo carregar (o rótulo da versão é preenchido no boot), toca e espera o menu terminar de entrar.
+# Toque no alto da tela: se o 1º se perder e sair outro, ele cai num lugar do menu sem botão.
 BOOT = [['until', 'document.getElementById("version").textContent.length > 0', 20],
-        ['tapuntil', 195, 400, '!document.getElementById("screen-menu").hidden', 12], ['wait', 0.6]]
+        ['tapuntil', 195, 60, '!document.getElementById("screen-menu").hidden', 12], ['wait', 0.6]]
 
 
 # ---------- Sem navegador ----------
@@ -75,6 +76,8 @@ def t_cpu(base):
     t0 = time.time()
     ok, text = browser('cpu', base + '/?debug=1&bot=easy', [
         ['until', vis('screen-over'), 240], SCORE,
+        ['expect', PROG + '.hearts > 0 && ' + PROG + '.ach.first > 0', 'corações e página "Primeiro saque"'],
+        ['expect', '/\\+\\d+ ❤️/.test(document.getElementById("over-gain").textContent)', 'corações na tela de vitória'],
         ['until', hid('screen-over'), 25], ['expect', vis('hud'), 'revanche começou']])
     record('CPU × CPU até o fim + revanche', t0, ok, text)
 
@@ -94,22 +97,90 @@ def t_local(base):
     record('2 Jogadoras: poderes, pausa e continuar com 2 dedos', t0, ok, text)
 
 
-# Modo Conexão, "Não deixa cair!": entra pelo menu, as CPUs jogam, a sequência sobe, a bola cai e volta.
+# Modo Conexão, "Não deixa cair!": meta 1 (5 seguidas no ?debug=1) fecha e libera a meta 2; na meta 2 a bola cai e volta.
 COOP = 'gameDebug.coop()'
+PROG = 'gameDebug.progress()'
+RALLY_INFO = 'document.querySelector("[data-coop=rally] small").textContent'
 def t_coop(base):
     t0 = time.time()
     ok, text = browser('coop', base + '/?debug=1&bot=easy&online=1', BOOT + [  # online=1: a CPU não começa sozinha
-        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="rally"]'], ['wait', 0.3],
-        ['tapsel', '#btn-coop-here'], ['wait', 0.5],
+        ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', RALLY_INFO + '.includes("Meta 1 de 5")', 'menu mostra a meta 1'],
+        ['tapsel', '[data-coop="rally"]'], ['wait', 0.3], ['tapsel', '#btn-coop-here'], ['wait', 0.5],
         ['expect', 'document.getElementById("hud").classList.contains("coop")', 'HUD do Conexão'],
-        ['until', COOP + '.streak >= 6', 40], ['expect', COOP + '.hearts >= 1', 'coração na mesa'],
+        ['expect', COOP + '.goal === 5', 'meta 1: 5 seguidas (metade no debug)'],
         ['expect', hid('power-0') + ' && ' + hid('power-1'), 'sem poderes'],
+        ['until', vis('screen-over'), 60],
+        ['expect', 'document.getElementById("over-msg").textContent.includes("Meta cumprida")', 'meta cumprida'],
+        ['expect', PROG + '.meta.rally === 1 && ' + PROG + '.ach.rally_1 > 0', 'meta salva e página do álbum'],
+        ['expect', PROG + '.hearts >= 10', 'corações da meta'],
+        ['until', hid('screen-over'), 10], ['wait', 0.3],  # a CPU de teste toca em "Próxima meta"
+        ['expect', COOP + '.goal === 10', 'meta 2: 10 seguidas'],
+        ['until', COOP + '.streak >= 3', 30],
         ['eval', 'gameDebug.ai(1, { miss: 1 })'], ['until', COOP + '.phase === "point"', 20],
-        ['expect', COOP + '.streak === 0 && ' + COOP + '.best >= 6', 'caiu: sequência zerou e o recorde ficou'],
+        ['expect', COOP + '.streak === 0 && ' + COOP + '.best >= 5', 'caiu: sequência zerou e o recorde ficou'],
         ['eval', 'gameDebug.ai(1, { miss: 0.02 })'], ['until', COOP + '.streak >= 2', 20],
-        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 0.6], ['tapsel', '#btn-coop'], ['wait', 0.4],
-        ['expect', '/Recorde: [1-9]/.test(document.querySelector("[data-coop=rally] small").textContent)', 'recorde no menu']])
-    record('Conexão: "Não deixa cair!" (sequência, coração, queda, recorde)', t0, ok, text)
+        ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 0.6],
+        ['expect', 'document.getElementById("btn-album").classList.contains("new")', 'pontinho de novo no álbum'],
+        ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', '/Meta 2 de 5 · recorde [1-9]/.test(' + RALLY_INFO + ')', 'menu mostra a meta 2 e o recorde']])
+    record('Conexão: "Não deixa cair!" (meta, próxima meta, queda, recorde)', t0, ok, text)
+
+
+# Álbum e avisos: página aberta por corações, aviso por cima, pontinho de novo e página aberta no álbum.
+def t_album(base):
+    t0 = time.time()
+    ok, text = browser('album', base + '/?debug=1', BOOT + [
+        ['tapsel', '#btn-album'], ['wait', 0.5],
+        ['expect', 'document.querySelectorAll("#album-pages .page").length === 26', '26 páginas'],
+        ['expect', 'document.querySelectorAll("#album-pages .page:not(.locked)").length === 0', 'todas fechadas no começo'],
+        ['tapsel', '#btn-album-back'], ['wait', 0.4],
+        ['eval', 'gameDebug.hearts(100)'], ['wait', 0.3],
+        ['expect', vis('unlock'), 'aviso de recompensa/página nova'],
+        ['expect', PROG + '.ach.hearts_100 > 0 && ' + PROG + '.hearts === 105', 'página "100 corações" (+5)'],
+        ['expect', 'document.getElementById("btn-album").classList.contains("new")', 'pontinho de novo'],
+        ['tapsel', '#btn-album'], ['wait', 0.5],
+        ['expect', 'document.querySelectorAll("#album-pages .page:not(.locked)").length === 1', 'uma página aberta'],
+        ['expect', 'document.getElementById("album-pages").textContent.includes("Cem corações")', 'frase da página'],
+        ['tapsel', '#btn-album-back'], ['wait', 0.4],
+        ['expect', '!document.getElementById("btn-album").classList.contains("new")', 'pontinho some depois de ver'],
+        # quem já jogava a v0.8: corações antigos, níveis da Sintonia e recorde entram no álbum e nas metas
+        ['eval', 'localStorage.removeItem("pingpow.progress"), localStorage.setItem("pingpow.coop.hearts", "40"), '
+                 'localStorage.setItem("pingpow.coop.best.sintonia", "3"), localStorage.setItem("pingpow.coop.best.rally", "23")'],
+        ['reload']] + BOOT + [
+        ['expect', PROG + '.meta.rally === 2 && ' + PROG + '.ach.rally_2 > 0 && ' + PROG + '.ach.sintonia_2 > 0 && !' + PROG + '.ach.sintonia_3',
+         'v0.8 → v0.9: metas e páginas do que já tinham feito'],
+        ['expect', PROG + '.hearts === 40 + 4 * 5', 'corações antigos + páginas'],
+        ['expect', 'document.getElementById("btn-album").classList.contains("new")', 'pontinho de novo']])
+    record('Álbum: página nova, aviso, pontinho de novo e o que já tinham feito', t0, ok, text)
+
+
+# Recompensas: corações liberam, escolhe mesa, bolinha, efeito e trilha, e a partida usa (sem erro no console).
+def item(i): return f'document.querySelector("[data-item={i}]")'
+def t_rewards(base):
+    t0 = time.time()
+    ok, text = browser('rewards', base + '/?debug=1', BOOT + [
+        ['tapsel', '#btn-rewards'], ['wait', 0.5],
+        ['expect', 'document.querySelectorAll("#rewards-list .item").length === 16', '16 recompensas'],
+        ['expect', 'document.querySelectorAll("#rewards-list .item.locked").length === 12', '12 fechadas (4 padrão)'],
+        ['expect', item('star') + '.textContent.includes("baú")', 'estrela: só no baú'],
+        ['tapsel', '#btn-rewards-back'], ['wait', 0.3],
+        ['eval', 'gameDebug.hearts(400)'], ['wait', 0.3],
+        ['expect', vis('unlock'), 'aviso de recompensa nova'],
+        ['expect', 'document.getElementById("btn-rewards").classList.contains("new")', 'pontinho de novo'],
+        ['tapsel', '#btn-rewards'], ['wait', 0.5],
+        ['expect', 'document.querySelectorAll("#rewards-list .item.locked").length === 3', 'só as 3 do baú fechadas'],
+        ['tapsel', '[data-item="night"]'], ['tapsel', '[data-item="pearl"]'], ['tapsel', '[data-item="petals"]'], ['tapsel', '[data-item="box"]'],
+        ['wait', 0.3],
+        ['expect', item('night') + '.classList.contains("on") && ' + item('pearl') + '.classList.contains("on")', 'em uso marcado'],
+        ['expect', 'JSON.stringify(' + PROG + '.use) === JSON.stringify({ table: "night", ball: "pearl", fx: "petals", music: "box" })', 'escolhas salvas'],
+        ['shot', 'recompensas'],
+        ['tapsel', '#btn-rewards-back'], ['wait', 0.3], ['shot', 'menu-noite'],
+        ['tapsel', '#btn-cpu'], ['wait', 0.3], ['tapsel', '[data-level="easy"]'], ['wait', 1.5],
+        ['until', 'gameDebug.music().want === "music_box" && gameDebug.music().box', 10],
+        ['until', 'gameDebug.coop() === null && document.getElementById("score-0").textContent !== "" ', 5],
+        ['wait', 4], ['shot', 'partida-noite']])
+    record('Recompensas: liberar, escolher e usar na partida (mesa, bolinha, efeito, trilha)', t0, ok, text)
 
 
 # Cartas: escreve uma carta em "Nossas cartas", joga com 2 CPUs (que miram no envelope) e abre cartas.
@@ -126,7 +197,10 @@ def t_letters(base):
         ['until', vis('screen-card'), 60],
         ['expect', 'document.querySelector("#card-1 .card-text").textContent.length > 3', 'carta com texto'],
         ['expect', vis('card-2'), 'carta girada pra outra (mesmo celular)'],
-        ['until', hid('screen-card'), 10], ['until', COOP + '.score >= 2', 60]])
+        ['until', hid('screen-card'), 10], ['until', COOP + '.score >= 2', 60],
+        ['until', vis('screen-over'), 15],  # rodada de 2 cartas no debug
+        ['expect', 'document.getElementById("over-msg").textContent.includes("Correio")', 'correio entregue'],
+        ['expect', PROG + '.ach.letters_round > 0 && ' + PROG + '.ach.letter > 0', 'páginas das cartas']])
     record('Conexão: cartas (escrever, abrir envelope, carta e continuar)', t0, ok, text)
 
 
@@ -267,6 +341,54 @@ def t_bridge_online(base):
 
 # Conexão online ("Cartas"): quem cria a sala escolhe o desafio; a outra entra pelo Online → Entrar.
 # As cartas dela entram no sorteio, a carta aparece nas duas e o Continuar de uma fecha nas duas.
+# Baú surpresa (mesmo celular): missão "seguidas", as CPUs abrem, aparece o que tinha dentro e conta no álbum.
+CARD_FROM = 'document.querySelector("#card-1 .card-from").textContent'
+def t_chest(base):
+    t0 = time.time()
+    ok, text = browser('chest', base + '/?debug=1&bot=easy&coop=rally&lvl=5', [
+        ['until', 'gameDebug.coop() && gameDebug.coop().phase === "rally"', 20],
+        ['eval', 'gameDebug.chest(0)'], ['wait', 0.2],
+        ['expect', 'document.getElementById("toast-0").textContent.includes("Missão surpresa")', 'aviso da missão surpresa'],
+        ['until', vis('screen-card') + ' && ' + CARD_FROM + '.includes("baú")', 90],
+        ['expect', 'document.querySelector("#card-1 .card-text").textContent.length > 3', 'mostra o que tinha no baú'],
+        ['expect', vis('card-2'), 'girada pra outra (mesmo celular)'],
+        ['expect', PROG + '.chests === 1 && ' + PROG + '.ach.chest_1 > 0', 'baú contado e página do álbum'],
+        ['until', hid('screen-card'), 10], ['until', COOP + '.phase === "rally"', 10],
+        ['eval', 'gameDebug.chest(1)'], ['wait', 0.2],
+        ['expect', 'document.getElementById("toast-0").textContent.includes("segundos")', 'missão rápida']])
+    record('Conexão: baú surpresa (missão, abrir, recompensa e álbum)', t0, ok, text)
+
+
+# Baú online: aparece nas duas, o que saiu aparece nas duas e cada uma guarda no seu celular.
+def t_chest_online(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-chest.txt')
+    # metas já cumpridas: a sala começa no modo livre (na meta 1, com 5 seguidas no debug, a partida acabava antes do baú)
+    host = [['until', 'document.getElementById("version").textContent.length > 0', 20],
+            ['eval', 'localStorage.setItem("pingpow.progress", JSON.stringify({ meta: { rally: 5 } }))'], ['reload']] + BOOT + [
+        ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="rally"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45], ['until', COOP + '.phase === "rally"', 20],
+        ['eval', 'gameDebug.chest(0)'],
+        ['until', vis('screen-card') + ' && ' + CARD_FROM + '.includes("baú")', 90],
+        ['expect', PROG + '.chests === 1', 'baú no celular de quem criou'],
+        ['until', hid('screen-card'), 15]]
+    guest = BOOT + [
+        ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45],
+        ['until', 'gameDebug.coop() && gameDebug.coop().phase === "rally"', 20],
+        ['until', vis('screen-card') + ' && ' + CARD_FROM + '.includes("baú")', 100],
+        ['expect', PROG + '.chests === 1', 'baú no celular da convidada'],
+        ['expect', hid('card-2'), 'online: sem a cópia girada'],
+        ['wait', 1], ['tapsel', '#btn-card-go'], ['wait', 0.6], ['expect', hid('screen-card'), 'continuou']]
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'chest-host', base + '/?debug=1&bot=easy&online=1', host)
+        fg = ex.submit(browser, 'chest-guest', base + '/?debug=1&bot=easy&online=1', guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('Conexão online: baú nas duas telas e no celular de cada uma', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
 def t_coop_online(base):
     t0 = time.time()
     code = os.path.join(TMP, 'code-coop.txt')
@@ -386,7 +508,7 @@ def t_offline():
                        '.then(a => a.every(Boolean))', 'som offline'],
             ['sh', rel('9.9.9') + ' && ' + start], ['wait', 0.7], ['reload'],  # versão nova no servidor
             ['until', label('9.9.9'), 60],                                 # na abertura, aplica sozinha
-            ['wait', 1], ['tapuntil', 195, 400, vis('screen-menu'), 12],
+            ['wait', 1], ['tapuntil', 195, 60, vis('screen-menu'), 12],
             ['sh', rel('9.9.10')],
             ['eval', 'navigator.serviceWorker.getRegistration().then(r => r.update()).then(() => 1)'],
             ['until', vis('update'), 60],                                  # no menu, mostra o aviso
@@ -411,8 +533,8 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge]
-    duo = [t_online, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online]  # abrem 2 Chromes
+    local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge, t_album, t_rewards, t_chest]
+    duo = [t_online, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
     if internet(): local.append(t_badcode)
     else: duo = []; print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:

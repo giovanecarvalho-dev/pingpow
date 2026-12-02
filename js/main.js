@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { initInput, applyInput, setSingleSide, resetInput } from './input.js';
 import { createMatch, updateMatch, isWin } from './match.js';
-import { levelOf } from './coop.js';
+import { levelOf, spawnChest } from './coop.js';
 import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts, setTheme } from './render.js';
 import { loadSprites } from './sprites.js';
 import { PADDLE_Y, stepPaddle } from './physics.js';
@@ -13,6 +13,7 @@ import { createAI, updateAI } from './ai.js';
 import * as audio from './audio.js';
 import * as net from './net.js';
 import * as pwa from './pwa.js';
+import * as progress from './progress.js';
 import { snapshot, packEvent, createReplica, pushSnap, pushEvents, updateReplica } from './sync.js';
 
 const { PHYS, TEXTS, PLAYERS, FX, RULES, AUDIO, BALL, PADDLE, NET, COOP, COLORS: C } = CONFIG;
@@ -40,7 +41,7 @@ let remoteIn = null;          // último input da convidada (host)
 let votes = [false, false];   // revanche: [eu, a outra]
 let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
 let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei ({ kind, lvl }; null = competitivo)
-let coopStats = null; // { best, hearts } do desafio atual, guardados no celular
+let coopStats = null; // { best } do desafio atual, guardado no celular (os corações ficam no progress.js)
 let cardPool = [], cardBag = []; // cartas ({ t: texto, w: quem escreveu }) e o saquinho de sorteio (sem repetir)
 let meeting = false;  // "Distância não separa": as duas andando até o meio da ponte (antes da tela final)
 
@@ -73,8 +74,9 @@ function startCoop(kind, lvl = 1) {
   beginMatch(newGame('local', [who, who === 'a' ? 'b' : 'a'], 'coop', BOT ? [0, 1] : [], kind, lvl));
 }
 
-// Nível seguinte da "Nossa Sintonia": venceu, o próximo (no último, repete); perdeu, o mesmo.
-const nextLevel = (c) => (c.won ? Math.min(c.level + 1, COOP.sintonia.levels.length) : c.level);
+// Nível seguinte: venceu, o próximo (Sintonia: no último, repete · "Não deixa cair!": depois da última meta, o modo livre); perdeu, o mesmo.
+const maxLevel = (kind) => (kind === 'sintonia' ? COOP.sintonia.levels.length : kind === 'rally' ? COOP.rally.metas.length + 1 : 1);
+const nextLevel = (c) => (c.won ? Math.min(c.level + 1, maxLevel(c.kind)) : c.level);
 const missionText = (ms) => TEXTS.missions[ms.t].replace('{n}', ms.n);
 
 function beginMatch(g) {
@@ -86,7 +88,16 @@ function beginMatch(g) {
   if (g.m.coop && g.m.coop.kind === 'bridge') {
     setTimeout(() => { if (game === g) ui.toast(TEXTS.bridgeStart, 2.6, 'rally', TEXTS.bridgeGoal); }, 300);
   }
-  if (g.m.coop && g.m.coop.kind !== 'rally') resetCards(); // carta: desafio próprio e objeto 💌 da sintonia
+  if (g.m.coop && g.m.coop.kind === 'rally') {
+    const c = g.m.coop, mt = COOP.rally.metas[c.level - 1];
+    const [t, sub] = mt ? [TEXTS.metaStart.replace('{i}', c.level).replace('{n}', c.goal), TEXTS.metaGoal.replace('{n}', c.goal)]
+      : [TEXTS.freeStart, TEXTS.freeGoal.replace('{n}', coopStats.best)];
+    setTimeout(() => { if (game === g) ui.toast(t, 2.6, 'rally', sub); }, 300);
+  }
+  if (g.m.coop && g.m.coop.kind === 'letters') {
+    setTimeout(() => { if (game === g) ui.toast(TEXTS.coopNames.letters, 2.6, 'rally', TEXTS.lettersGoal.replace('{n}', g.m.coop.goal)); }, 300);
+  }
+  if (g.m.coop) resetCards(); // cartas: desafio próprio, objeto 💌 da sintonia e mensagem de uma delas no baú
   const lv = g.m.coop && levelOf(g.m.coop);
   if (lv) {
     const c = g.m.coop, goal = c.missions ? TEXTS.missionLine.replace('{i}', 1).replace('{t}', c.missions.length).replace('{txt}', missionText(c.missions[0])) : TEXTS.levelGoal;
@@ -105,10 +116,12 @@ function beginMatch(g) {
   ui.show(null);
   ui.netWait(false);
   ui.showUpdate(false); // atualização só no menu (recarregar no meio da partida derrubaria o online)
-  audio.music('game');
+  audio.music(progress.using('music')); // trilha da partida: a clássica ou a da recompensa
   audio.musicRate(1);
   audio.duck(false);
   state = 'PLAYING';
+  progress.achieve('first');
+  if (g.m.mode === 'online') progress.achieve('online');
 }
 
 function toMenu(msg) {
@@ -190,6 +203,15 @@ function powerFx(g, side, p, live) {
   ui.toast(TEXTS.powerNames[p], 1.1, 'power-' + p);
 }
 
+// Efeito da rebatida (recompensa em uso): corações, estrelinhas, pétalas ou brilhos.
+function hitLook(x, y, k, dir) {
+  const look = progress.using('fx');
+  if (look === 'stars') fx.burst(x, y, k > 0.5 ? 3 : 2, ['#ffd23f', '#fff6c2', '#ffffff'], { shape: 'star', dir, spread: 2.2, speed: [30, 80], life: [0.45, 0.8], grav: -20, drag: 2 });
+  else if (look === 'petals') fx.burst(x, y, k > 0.5 ? 5 : 3, ['#ff9ec4', '#ffc2d6', '#ff7aa8'], { shape: 'petal', dir, spread: 2.6, speed: [25, 70], life: [0.7, 1.2], grav: 25, drag: 1.5 });
+  else if (look === 'sparkle') fx.burst(x, y, k > 0.5 ? 4 : 3, ['#ffffff', '#b5ecff', '#ffb3d9', '#ffd23f'], { shape: 'spark', dir, spread: 3, speed: [30, 100], life: [0.35, 0.7], drag: 2.5 });
+  else fx.burst(x, y, k > 0.5 ? 2 : 1, C.hearts, { heart: true, dir, spread: 2, speed: [30, 70], life: [0.45, 0.8], grav: -30, drag: 2 });
+}
+
 function onHitFx(g, e, live) {
   const m = g.m, up = e.side === 0 ? -1 : 1;
   const dir = up * Math.PI / 2, col = PLAYERS[m.keys[e.side]].color;
@@ -208,7 +230,7 @@ function onHitFx(g, e, live) {
     if (live) hitStop = Math.max(hitStop, FX.hitStop * 2);
   } else {
     fx.burst(e.x, e.y, 5 + Math.round(k * 8), ['#fff', C.fire2, col], { dir, spread: 1.8, speed: [40, 110 + k * 80], life: [0.15, 0.35] });
-    fx.burst(e.x, e.y, k > 0.5 ? 2 : 1, C.hearts, { heart: true, dir, spread: 2, speed: [30, 70], life: [0.45, 0.8], grav: -30, drag: 2 });
+    hitLook(e.x, e.y, k, dir);
     fx.ring(e.x, e.y, '#fff', 10 + k * 8, 0.2);
     fx.shake(FX.shakeHit * k * 2);
     if (live) hitStop = Math.max(hitStop, FX.hitStop);
@@ -223,10 +245,15 @@ function onHitFx(g, e, live) {
 }
 
 // ---------- Modo Conexão ----------
-function addHearts(n) {
-  coopStats.hearts += n;
-  ui.saveCoopStats(game.m.coop.kind, coopStats);
-}
+const addHearts = (n) => progress.addHearts(n);
+
+// Página nova no álbum ou recompensa nova: aviso por cima de tudo (no jogo, nos menus e nas telas de fim).
+progress.onUnlock((kind, d) => {
+  if (kind === 'ach') ui.unlockBanner(TEXTS.achNew, TEXTS.achSub.replace('{icon}', d.icon).replace('{nome}', d.name).replace('{h}', CONFIG.REWARDS.achHearts));
+  else ui.unlockBanner(TEXTS.itemNew, TEXTS.itemSub.replace('{icon}', d.icon).replace('{nome}', d.name));
+  if (state === 'MENU') ui.refreshBadges();
+  sfx.ready();
+});
 
 function onHeart(g, e, live) {
   addTableHeart(e.x, e.y);
@@ -266,6 +293,40 @@ function onDrop(g, e, live) {
     ui.toast(msg, COOP.dropPause, 'point');
     sfx.point(false, false);
   }
+}
+
+// Meta cumprida ("Não deixa cair!"): guarda, dá corações e a página do álbum, e libera a próxima.
+function onGoal(g, e, live) {
+  for (const h of takeTableHearts()) fx.burst(h.x, h.y, 6, PINK, { heart: true, speed: [20, 70], life: [0.5, 0.9], grav: -40, drag: 2 });
+  fx.confetti(FX.confetti);
+  fx.flash('#fff', 0.5);
+  if (!live) return;
+  state = 'GAME_OVER';
+  const metas = COOP.rally.metas, lvl = e.level, mt = metas[lvl - 1], last = lvl >= metas.length;
+  if (e.n > coopStats.best) { coopStats.best = e.n; ui.saveCoopStats('rally', coopStats); }
+  progress.setMeta('rally', lvl);
+  if (hostCoop) hostCoop.lvl = Math.min(lvl + 1, maxLevel('rally'));
+  sfx.final();
+  audio.music('win');
+  ui.showCoopOver(g.m, last ? TEXTS.metaAll : TEXTS.metaDone, TEXTS.metaSub.replace('{n}', e.n).replace('{h}', mt.hearts), last ? TEXTS.metaFree : TEXTS.metaNext);
+  addHearts(mt.hearts);
+  progress.achieve('rally_' + lvl);
+  if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
+  if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
+}
+
+// Rodada das cartas completa (depois de fechar a última): "correio entregue".
+function roundOver(g) {
+  state = 'GAME_OVER';
+  const c = g.m.coop, L = COOP.letters;
+  fx.confetti(FX.confetti);
+  sfx.final();
+  audio.music('win');
+  ui.showCoopOver(g.m, TEXTS.roundDone, TEXTS.roundSub.replace('{n}', c.goal).replace('{h}', L.roundHearts), TEXTS.roundNext);
+  addHearts(L.roundHearts);
+  progress.achieve('letters_round');
+  if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
+  if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
 }
 
 // ---------- Nossa Sintonia ----------
@@ -315,13 +376,15 @@ function onLevelUp(g, e, live) {
   const c = g.m.coop, last = c.level >= COOP.sintonia.levels.length;
   const found = last && coopStats.best <= COOP.sintonia.levels.length; // 1ª vez: abre a fase secreta
   if (c.level + 1 > coopStats.best) coopStats.best = c.level + 1; // nível liberado (depois do último: a fase secreta)
-  addHearts(COOP.sintonia.levelHearts);
+  ui.saveCoopStats('sintonia', coopStats);
   if (hostCoop) hostCoop.lvl = nextLevel(c);
   sfx.final();
   audio.music('win');
   ui.showCoopOver(g.m, last ? TEXTS.allDone : TEXTS.levelDone,
     TEXTS.levelReward.replace('{h}', COOP.sintonia.levelHearts).replace('{nome}', levelOf(c).name), last ? TEXTS.levelAgain : TEXTS.levelNext);
   if (found) ui.overNote(TEXTS.secretFound);
+  addHearts(COOP.sintonia.levelHearts);
+  progress.achieve('sintonia_' + c.level);
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
 }
@@ -341,7 +404,9 @@ function onBuilt(g, e, live) {
   state = 'GAME_OVER';
   meeting = true;
   coopStats.best++; // pontes construídas
+  ui.saveCoopStats('bridge', coopStats);
   addHearts(COOP.bridge.hearts);
+  progress.achieve('bridge');
   sfx.final();
   audio.music('win');
   setTimeout(() => {
@@ -374,18 +439,76 @@ function onLetter(g, e, live) {
   fx.burst(e.x, e.y, 10, ['#fff6ea', '#fff'], { speed: [30, 90], life: [0.3, 0.6] });
   fx.ring(e.x, e.y, '#ff9ec4', 26, 0.5);
   if (!g.replica && e.card == null) { const c = pickCard(); e.card = c.t; e.by = c.w; }
+  if (e.last) g.m.coop.won = true; // última da rodada (na convidada, a réplica fica sabendo por aqui)
   if (!live) return;
-  if (g.m.coop.kind === 'letters') { coopStats.best++; addHearts(COOP.letters.hearts); } // aqui o "recorde" é o total de cartas abertas
+  if (g.m.coop.kind === 'letters') { coopStats.best++; ui.saveCoopStats('letters', coopStats); addHearts(COOP.letters.hearts); } // "recorde" = total de cartas abertas
+  progress.achieve('letter');
+  progress.readCard(COOP.letters.cards.indexOf(e.card));
   sfx.ready();
   openCard(e.card, e.by);
 }
 
 function openCard(text, by) {
+  openPopup(by && PLAYERS[by] ? ui.fill(TEXTS.cardFrom, PLAYERS[by].name) : TEXTS.cardTitle, text, TEXTS.cardHint);
+}
+
+// Carta ou baú: o jogo para e mostra (nas duas telas, no online) até tocarem em Continuar.
+function openPopup(title, text, hint) {
   if (state !== 'PLAYING') return;
   state = 'CARD';
   audio.duck(true); // música baixinha enquanto elas conversam
-  ui.showCard(text, by && PLAYERS[by] ? ui.fill(TEXTS.cardFrom, PLAYERS[by].name) : TEXTS.cardTitle, game.m.mode === 'local');
+  ui.showCard(text, title, game.m.mode === 'local', hint);
   if (BOT) setTimeout(() => closeCard(), onlineGame() ? 6000 : 2000); // CPU de teste: continua sozinha (online, dá tempo da outra tocar)
+}
+
+// ---------- Baús (missão surpresa) ----------
+function onChestSpawn(g, e, live) {
+  fx.ring(e.x, e.y, '#ffd23f', 22, 0.5);
+  fx.burst(e.x, e.y, 14, ['#ffd23f', '#fff6c2', '#ff9ec4'], { shape: 'spark', speed: [20, 70], life: [0.4, 0.8] });
+  if (!live) return;
+  ui.toast(TEXTS.chestSpawn, 2.6, 'rally', e.quick ? TEXTS.chestQuick.replace('{s}', Math.round(e.quick)) : TEXTS.chestStreak.replace('{n}', e.n));
+  sfx.ready();
+}
+
+function onChestGone(g, e, live) {
+  fx.burst(e.x, e.y, 16, ['#fff', '#cfd3e0', '#ffd23f'], { speed: [20, 70], life: [0.3, 0.6], grav: -20 });
+  if (live) ui.toast(TEXTS.chestGone, 1.4, 'point');
+}
+
+// O que sai do baú (quem simula sorteia; vai junto no evento): recompensa que falta (as do baú saem mais),
+// uma carta escrita por elas ou corações.
+function rollChest() {
+  const K = CONFIG.CHEST, r = Math.random();
+  const pool = CONFIG.REWARDS.items.filter((it) => !it.def && !progress.owns(it)).flatMap((it) => (it.chest ? [it, it] : [it]));
+  const mine = cardPool.filter((c) => c.w);
+  if (r < K.item && pool.length) return { t: 'item', id: pool[Math.floor(Math.random() * pool.length)].id };
+  if (r < K.item + K.card && mine.length) { const c = mine[Math.floor(Math.random() * mine.length)]; return { t: 'card', text: c.t, by: c.w }; }
+  return { t: 'hearts', n: K.hearts[Math.floor(Math.random() * K.hearts.length)] };
+}
+
+function onChest(g, e, live) {
+  fx.confetti(60, ['#ffd23f', '#fff6c2', '#ff9ec4', '#ff4f8b']);
+  fx.burst(e.x, e.y, 24, ['#ffd23f', '#fff6c2', '#fff'], { shape: 'spark', speed: [30, 120], life: [0.5, 1] });
+  fx.ring(e.x, e.y, '#ffd23f', 30, 0.5);
+  if (!g.replica && !e.rw) e.rw = rollChest();
+  if (!live) return;
+  const rw = e.rw || { t: 'hearts', n: CONFIG.CHEST.hearts[0] };
+  let title = TEXTS.chestTitle, text, hint = '';
+  if (rw.t === 'item') {
+    const it = progress.itemOf(rw.id);
+    if (it && progress.grant(it.id, true)) { text = TEXTS.chestItem.replace('{icon}', it.icon).replace('{nome}', it.name); hint = TEXTS.chestHint; }
+    else { // este celular já tinha (no online, cada uma tem as suas): vira corações
+      const n = CONFIG.CHEST.hearts[0];
+      addHearts(n);
+      text = it ? TEXTS.chestOwned.replace('{icon}', it.icon).replace('{nome}', it.name).replace('{n}', n) : TEXTS.chestHearts.replace('{n}', n);
+    }
+  } else if (rw.t === 'card') {
+    title = PLAYERS[rw.by] ? TEXTS.chestCard.replace('{nome}', PLAYERS[rw.by].name) : TEXTS.cardTitle;
+    text = rw.text;
+  } else { addHearts(rw.n); text = TEXTS.chestHearts.replace('{n}', rw.n); }
+  progress.chestOpened();
+  sfx.point(true, true);
+  openPopup(title, text, hint);
 }
 
 // Continuar (vale pras duas no online, como a pausa).
@@ -397,6 +520,8 @@ function closeCard(fromNet = false) {
   ui.show(null);
   last = performance.now();
   if (!fromNet && onlineGame()) net.send({ t: 'card', on: 0 });
+  const c = game.m.coop;
+  if (c && c.kind === 'letters' && c.won) roundOver(game);
 }
 
 function onPoint(g, e, live) {
@@ -428,6 +553,10 @@ function onWin(g, e, live) {
     setTimeout(() => { if (state === 'GAME_OVER') audio.music('menu'); }, 2200);
   } else audio.music('win');
   ui.showOver(g.m, nameOf(g.m, e.side));
+  // Corações, medalha contra a CPU e placar das duas (2 Jogadoras e online). No online, lado 0 = eu.
+  const m = g.m, h = progress.matchEnd(m.mode, m.level, m.mode !== 'local' && e.side === 0, m.mode === 'cpu' ? null : m.keys[e.side]);
+  const duo = m.mode === 'cpu' ? '' : ui.duoLine();
+  ui.overGain(TEXTS.gain.replace('{h}', h) + (duo ? ' · ' + duo : ''));
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 5000);
 }
@@ -460,6 +589,10 @@ function handleEvents(g, live) {
     else if (e.type === 'heart') onHeart(g, e, live);
     else if (e.type === 'bonus') onBonus(g, e, live);
     else if (e.type === 'drop') onDrop(g, e, live);
+    else if (e.type === 'goal') onGoal(g, e, live);
+    else if (e.type === 'chestSpawn') onChestSpawn(g, e, live);
+    else if (e.type === 'chestGone') onChestGone(g, e, live);
+    else if (e.type === 'chest') onChest(g, e, live);
     else if (e.type === 'letter') onLetter(g, e, live);
     else if (e.type === 'collect') onCollect(g, e, live);
     else if (e.type === 'levelup') onLevelUp(g, e, live);
@@ -526,7 +659,7 @@ function startGuest(keys, coop, lvl) {
   const g = createReplica(keys, coop, lvl);
   if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
-  if (coop && coop !== 'rally') net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio
+  if (coop) net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio (cartas e baús)
 }
 
 function guestPower() {
@@ -686,10 +819,14 @@ if (CONFIG.DEBUG) {
     give: (side, p) => { if (game) game.pw.stored[side] = p; },
     coop: () => (game && game.m.coop ? { state, phase: game.m.phase, streak: game.m.rally, score: game.m.coop.score, level: game.m.coop.level,
       mission: game.m.coop.mi, blocks: game.m.coop.blocks.length, time: game.m.coop.time,
-      owners: game.m.coop.objs.filter((o) => o.p >= 0).length, ...coopStats } : null),
+      owners: game.m.coop.objs.filter((o) => o.p >= 0).length, goal: game.m.coop.goal, hearts: progress.hearts(), ...coopStats } : null),
     ai: (side, cfg) => { const ai = game && game.ais[side]; if (ai) ai.cfg = { ...ai.cfg, ...cfg }; },
     cards: () => cardPool.length,
     time: (s) => { if (game && game.m.coop) game.m.coop.time = s; },
+    progress: progress.debugState,
+    hearts: (n) => progress.addHearts(n),
+    music: audio.debugMusic,
+    chest: (quick) => { if (game && game.m.coop && !game.replica) { game.m.coop.chests = 0; spawnChest(game.m, game.m.coop, !!quick); } },
   };
 }
 ui.initUI({
@@ -710,8 +847,10 @@ ui.initUI({
   preview: (kind) => { if (kind === 'sfx') sfx.hit(); },
   soundPanel: (open) => audio.duck(!open && state === 'PAUSED'), // sem abafar a música enquanto ajusta
   click: sfx.click,
+  look: () => refreshBackground(), // mesa nova escolhida nas recompensas (o fundo do menu já mostra)
 });
 ui.setMuteIcon(audio.isMuted());
+progress.retro(Object.fromEntries(['sintonia', 'bridge', 'letters', 'rally'].map((k) => [k, ui.loadCoopStats(k).best])));
 // Versão nova baixada: na abertura (ainda em "Toque para jogar") aplica direto; no menu, mostra o aviso.
 pwa.initPWA(() => {
   if (state === 'BOOT') pwa.applyUpdate();
