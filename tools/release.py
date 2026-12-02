@@ -2,6 +2,8 @@
 # Nova versão pra publicar: sobe o VERSION (js/config.js e sw.js) e refaz a lista do cache offline do sw.js.
 # Uso: python3 tools/release.py 0.3.2 ["v0.3 protótipo"]   (o rótulo do menu é opcional)
 #      python3 tools/release.py --check                      (só confere; o tools/test.sh usa)
+#      python3 tools/release.py --pushed                     (antes do git push: todo arquivo da lista está no último commit?
+#                                                              arquivo fora do commit = 404 no site = atualização não instala)
 #      python3 tools/release.py --root <pasta> ...            (outra cópia do projeto; usado nos testes)
 # Todo push precisa de versão nova: é ela que faz o service worker baixar a atualização.
 import json, os, re, sys
@@ -50,6 +52,16 @@ if args[:1] == ['--check']:
     for p in probs: print('problema:', p)
     print('sw.js ok' if not probs else 'rode: python3 tools/release.py <versão nova>')
     sys.exit(1 if probs else 0)
+
+if args[:1] == ['--pushed']:
+    import subprocess
+    git = lambda *a: subprocess.run(['git', *a], cwd=ROOT, capture_output=True, text=True)
+    committed = git('show', 'HEAD:sw.js').stdout  # a lista que vai pro site
+    listed = re.findall(r"^  '\./([^']+)',$", committed, re.M)
+    miss = [f for f in listed if git('cat-file', '-e', 'HEAD:' + f).returncode]
+    for f in miss: print('fora do último commit:', f)
+    print('ok pra publicar' if not miss else 'faça o commit desses arquivos antes do push (senão a atualização não instala)')
+    sys.exit(1 if miss else 0)
 
 if not args:
     print(__doc__ or 'uso: python3 tools/release.py <versão> ["rótulo"]'); sys.exit(2)
