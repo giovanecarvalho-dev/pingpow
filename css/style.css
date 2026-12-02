@@ -145,7 +145,8 @@ h2 { margin: 0; font-size: 36px; text-shadow: 3px 3px 0 #000; }
 .chip.on { border-color: var(--accent); background: #6b3277; transform: scale(1.07); box-shadow: 0 3px 0 var(--ink), 0 0 14px rgba(255, 210, 63, .5); }
 #cpu-levels .chip { background: linear-gradient(#9b5cc4, #64307f); }
 .icon { background: transparent; font-size: 24px; padding: 6px 10px; }
-footer { position: absolute; bottom: calc(var(--sab) + 10px); display: flex; align-items: center; gap: 10px; opacity: .85; font-size: 18px; }
+/* No fim das opções (no fluxo): preso no fundo da tela, ficava no meio dos botões quando o menu rola. */
+footer { display: flex; align-items: center; gap: 10px; opacity: .85; font-size: 18px; }
 
 /* ---------- Som ---------- */
 .vol { width: min(300px, 84vw); display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 10px; text-align: left; margin-bottom: 8px; }
@@ -322,12 +323,13 @@ input.code:focus { border-color: var(--accent); }
   background: #fff6fa; color: #5a1840; border: 3px solid #ff9ec4; box-shadow: 0 3px 0 var(--ink);
 }
 .page .ic { font-size: 27px; line-height: 1; }
-.page b { font-size: 18px; line-height: 1.05; }
-.page p { margin: 0; font-size: 16px; line-height: 1.1; }
+.page b { font-size: 21px; line-height: 1; color: #d63384; }
+.page p { margin: 0; font-size: 15px; line-height: 1.1; opacity: .75; }
 .page small { font-size: 14px; opacity: .6; }
 .page.locked { background: rgba(255, 246, 250, .08); color: #e8d0f0; border: 3px dashed rgba(255, 158, 196, .45); box-shadow: none; }
 .page.locked .ic { opacity: .7; font-size: 22px; }
-.page.locked p { opacity: .8; }
+.page.locked b { color: #ffd6e8; }
+.page.locked p { opacity: .6; }
 #over-gain { color: var(--rose); min-height: 1.2em; }
 #unlock {
   position: absolute; z-index: 40; left: 50%; top: calc(var(--sat) + 74px); transform: translateX(-50%); pointer-events: none;
