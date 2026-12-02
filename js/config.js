@@ -2,15 +2,22 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.8.2',
+  VERSION: '0.8.3',
   VERSION_LABEL: 'v0.8 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
   FONT: 'Jersey 15', // textos no canvas ("POW!"); no CSS, ver @font-face. Grade de 27 px por em.
+  // color: raquete, placar e HUD. O resto é a aparência das personagens provisórias (desenho por código),
+  // tirada das fotos de referência: cabelo (e reflexo), pele, roupa, batom e detalhes.
   PLAYERS: {
-    a: { name: 'Jogadora A', color: '#ff5d8f', hair: '#4a2a1a' }, // trocar pelos nomes reais
-    b: { name: 'Jogadora B', color: '#4cc9f0', hair: '#1e1726' },
+    a: { name: 'Jogadora A', color: '#ff5d8f', // trocar pelos nomes reais
+         hair: '#3a1f16', hairHi: '#7a3a22', skin: '#f3cdb4', eyes: '#4a2a1a', lips: '#e24f7c',
+         top: '#e2384e', top2: '#fff4f4', stripes: true, tank: true, legs: '#34406e' }, // blusa de alcinha listrada
+    b: { name: 'Jogadora B', color: '#4cc9f0',
+         hair: '#16121c', hairHi: '#3b3248', skin: '#dcac86', eyes: '#2a1a14', lips: '#c4566a',
+         top: '#f1eee6', top2: '#d6d0c4', legs: '#26242c', necklace: true, wavy: true,
+         tattoo: true }, // camiseta branca, calça preta, colar e tatuagem de onça com flores no ombro esquerdo
   },
   WIN_MESSAGE: '{nome} venceu! 💖',
   REUNION_MESSAGE: 'Nenhuma distância separa a gente. 💖', // frase do reencontro ("Distância não separa"): a cliente pode trocar

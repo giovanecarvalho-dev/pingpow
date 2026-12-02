@@ -262,52 +262,77 @@ function drawCharacter(p, key, mood) {
   g.fillRect(x - 7, baseY + 8, 14, 3);
   // pernas (alternam ao correr)
   const st = run ? Math.round(Math.sin(time * 18)) : 0;
-  g.fillStyle = '#2a2140';
+  g.fillStyle = P.legs;
   g.fillRect(x - 4, y + 5 - Math.max(0, st), 3, 4);
   g.fillRect(x + 1, y + 5 - Math.max(0, -st), 3, 4);
-  // corpo
-  g.fillStyle = P.color;
-  g.fillRect(x - 6 + lean, y - 6, 12, 11);
+  // corpo: blusa (listrada, de alcinha) ou camiseta
+  const bx = x - 6 + lean;
+  g.fillStyle = P.top;
+  g.fillRect(bx, y - 6, 12, 11);
+  g.fillStyle = P.top2;
+  if (P.stripes) for (let k = y - 5; k < y + 4; k += 2) g.fillRect(bx, k, 12, 1);
+  else g.fillRect(bx, y + 3, 12, 1); // barra da camiseta
+  if (P.tank) { g.fillStyle = P.skin; g.fillRect(bx, y - 6, 2, 1); g.fillRect(bx + 10, y - 6, 2, 1); }
   g.fillStyle = 'rgba(0,0,0,.2)';
-  g.fillRect(x - 6 + lean, y + 4, 12, 1);
-  // braços
-  g.fillStyle = C.skin;
-  if (mood === 'win') { g.fillRect(x - 9 + lean, y - 13, 3, 8); g.fillRect(x + 6 + lean, y - 13, 3, 8); }
-  else if (mood === 'sad') { g.fillRect(x - 8 + lean, y - 4, 2, 7); g.fillRect(x + 6 + lean, y - 4, 2, 7); }
+  g.fillRect(bx, y + 4, 12, 1);
+  // braços (pele). A tatuagem fica no ombro esquerdo: de costas, o braço da esquerda da tela; de frente, o da direita.
+  g.fillStyle = P.skin;
+  let leftArm;
+  if (mood === 'win') { g.fillRect(x - 9 + lean, y - 13, 3, 8); g.fillRect(x + 6 + lean, y - 13, 3, 8); leftArm = [back ? x - 9 + lean : x + 6 + lean, y - 7]; }
+  else if (mood === 'sad') { g.fillRect(x - 8 + lean, y - 4, 2, 7); g.fillRect(x + 6 + lean, y - 4, 2, 7); leftArm = [back ? x - 8 + lean : x + 6 + lean, y - 4]; }
   else {
     // braço da raquete vai até o cabo; na rebatida ele "estica"
     const handY = Math.round(p.y + dir * (PADDLE.h / 2 + 2));
     const ax = x + 6 + lean - Math.round(p.swing * 3);
     g.fillRect(ax, Math.min(handY, y - 4), 2, Math.abs(y - 4 - handY) + 1);
     g.fillRect(x - 8 + lean, y - 4, 2, 6);
+    leftArm = [back ? x - 8 + lean : ax, y - 4];
   }
-  // cabeça
+  // cabeça: cabelo comprido (preto ondulado nas pontas ou castanho liso com reflexo acobreado)
   const hx = x + lean, hy = y - 11 + (mood === 'sad' ? 2 : 0);
   if (back) {
     disc(hx, hy, 5, P.hair);
-    g.fillStyle = 'rgba(255,255,255,.18)';
+    g.fillStyle = P.hair; // caindo pelas costas
+    const sway = run ? Math.round(Math.sin(time * 9)) : 0;
+    g.fillRect(hx - 5, hy, 11, 8);
+    g.fillRect(hx - 4 + sway, hy + 8, 9, 1);
+    if (P.wavy) { g.fillRect(hx - 6, hy + 4, 1, 3); g.fillRect(hx + 6, hy + 4, 1, 3); }
+    g.fillStyle = P.hairHi;
     g.fillRect(hx - 2, hy - 4, 3, 1);
-    g.fillStyle = P.hair; // rabo de cavalo
-    g.fillRect(hx - 1, hy + 4, 3, 3 + Math.round(Math.abs(Math.sin(time * 8)) * (run ? 2 : 0)));
+    g.fillRect(hx + 2, hy + 1, 1, 5);
+    g.fillRect(hx - 3, hy + 3, 1, 4);
   } else {
-    disc(hx, hy, 5, C.skin);
-    g.fillStyle = P.hair;
-    g.fillRect(hx - 5, hy - 6, 11, 4);
-    g.fillRect(hx - 6, hy - 4, 2, 7);
-    g.fillRect(hx + 5, hy - 4, 2, 7);
-    g.fillStyle = '#2a1a2e'; // olhos
+    g.fillStyle = P.hair; // atrás da cabeça e mechas caindo nos ombros
+    g.fillRect(hx - 6, hy - 4, 13, 9);
+    g.fillRect(hx - 6, hy + 5, 3, 2);
+    g.fillRect(hx + 4, hy + 5, 3, P.wavy ? 1 : 2);
+    disc(hx, hy, 5, P.skin);
+    g.fillStyle = P.hair; // topo com risca de lado
+    g.fillRect(hx - 5, hy - 6, 11, 3);
+    g.fillRect(hx - 5, hy - 3, 4, 1);
+    g.fillStyle = P.hairHi;
+    g.fillRect(hx + 1, hy - 5, 3, 1);
+    g.fillStyle = P.eyes; // olhos
     g.fillRect(hx - 2, hy - 1, 1, 2);
     g.fillRect(hx + 2, hy - 1, 1, 2);
-    g.fillStyle = '#c0485e'; // boca
+    g.fillStyle = P.lips; // boca
     if (mood === 'sad') g.fillRect(hx - 1, hy + 3, 3, 1);
     else { g.fillRect(hx - 1, hy + 3, 3, 1); if (mood !== 'play') g.fillRect(hx - 1, hy + 2, 3, 1); }
   }
+  if (P.tattoo) tattoo(g, leftArm[0], leftArm[1]);
   if (p.frozen > 0) { // gelo por cima
     g.globalAlpha = 0.45;
     g.fillStyle = C.freeze;
     g.fillRect(x - 7 + lean, y - 17, 14, 26);
     g.globalAlpha = 1;
   }
+}
+
+// Tatuagem de onça com flores (2×2 no braço, 1 pixel do jogo cada): pintas da onça e uma florzinha rosa.
+function tattoo(c, x, y, s = 1) {
+  c.fillStyle = '#e08a3c'; c.fillRect(x, y, 2 * s, 2 * s);
+  c.fillStyle = '#2a1a14'; c.fillRect(x + s, y, s, s);
+  c.fillStyle = '#ff7aa8'; c.fillRect(x, y + s, s, s);
 }
 
 function drawPaddle(p, key) {
@@ -408,18 +433,46 @@ export function drawPortrait(c, key) {
   const P = PLAYERS[key];
   if (c.canvas.width !== 32) c.canvas.width = c.canvas.height = 32;
   c.clearRect(0, 0, 32, 32);
-  c.fillStyle = P.color;
-  c.fillRect(6, 24, 20, 8);
-  c.fillStyle = C.skin;
-  c.fillRect(13, 21, 6, 4);
-  disc(16, 14, 9, P.hair, c);
-  if (key === 'b') disc(16, 4, 4, P.hair, c); // coque
-  disc(16, 15, 7, C.skin, c);
+  disc(16, 14, 9, P.hair, c); // cabelo de trás, comprido até os ombros
   c.fillStyle = P.hair;
-  c.fillRect(9, 6, 14, 4);
-  c.fillRect(7, 9, 3, key === 'b' ? 7 : 13);
-  c.fillRect(22, 9, 3, key === 'b' ? 7 : 13);
-  c.fillStyle = '#2a1a2e';
+  c.fillRect(7, 14, 18, 14);
+  // ombros e roupa
+  c.fillStyle = P.skin;
+  c.fillRect(4, 25, 24, 7);
+  c.fillRect(13, 21, 6, 5); // pescoço
+  if (P.tank) { // alcinha listrada
+    c.fillStyle = P.top;
+    c.fillRect(9, 27, 14, 5);
+    c.fillRect(10, 25, 2, 2); c.fillRect(20, 25, 2, 2);
+    c.fillStyle = P.top2;
+    for (const yy of [28, 30]) c.fillRect(9, yy, 14, 1);
+  } else { // camiseta de manguinha, gola redonda
+    c.fillStyle = P.top;
+    c.fillRect(5, 26, 22, 6);
+    c.fillRect(9, 25, 14, 1);
+    c.fillStyle = P.skin;
+    c.fillRect(13, 25, 6, 2);
+    c.fillStyle = P.top2;
+    c.fillRect(12, 27, 8, 1);
+    c.fillRect(5, 31, 22, 1);
+  }
+  if (P.necklace) { c.fillStyle = '#d4d8e2'; c.fillRect(14, 25, 1, 1); c.fillRect(17, 25, 1, 1); c.fillRect(15, 26, 2, 1); }
+  if (P.tattoo) { c.fillStyle = P.skin; c.fillRect(24, 26, 4, 6); tattoo(c, 24, 27); } // braço esquerdo dela (direita da tela), sem manga
+  // rosto
+  disc(16, 15, 7, P.skin, c);
+  // mechas caindo na frente (a da direita mais curta, pra tatuagem aparecer)
+  c.fillStyle = P.hair;
+  c.fillRect(7, 9, 3, 20);
+  c.fillRect(22, 9, 3, P.tattoo ? 15 : 20);
+  if (P.wavy) { c.fillRect(6, 24, 1, 4); c.fillRect(10, 27, 1, 2); }
+  c.fillRect(9, 6, 14, 4); // topo, com risca de lado e franja caindo
+  c.fillRect(9, 10, 5, 2);
+  c.fillRect(9, 12, 2, 2);
+  c.fillStyle = P.hairHi;
+  c.fillRect(17, 7, 4, 1);
+  c.fillRect(8, 15, 1, 6);
+  c.fillRect(23, 13, 1, 5);
+  c.fillStyle = P.eyes;
   c.fillRect(12, 14, 2, 3);
   c.fillRect(18, 14, 2, 3);
   c.fillStyle = '#fff';
@@ -428,7 +481,7 @@ export function drawPortrait(c, key) {
   c.fillStyle = '#ff9db5';
   c.fillRect(10, 18, 2, 1);
   c.fillRect(20, 18, 2, 1);
-  c.fillStyle = '#c0485e';
+  c.fillStyle = P.lips;
   c.fillRect(14, 19, 4, 1);
   c.fillRect(15, 20, 2, 1);
 }
