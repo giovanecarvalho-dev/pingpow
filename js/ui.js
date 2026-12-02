@@ -207,7 +207,8 @@ export function initUI(h) {
   $('btn-sound-ok').onclick = () => { show(soundBack); h.soundPanel(false); };
   $('btn-mute').onclick = () => setMuteIcon(h.mute());
   document.querySelectorAll('.vol').forEach((el) => initSlider(el, h));
-  screens.boot.addEventListener('pointerdown', h.boot, { once: true });
+  // O click que sai ao soltar o dedo do "Toque para jogar" cairia no botão do menu que aparece embaixo dele.
+  screens.boot.addEventListener('pointerdown', (e) => { pressId = e.pointerId; pressAt = performance.now(); h.boot(); }, { once: true });
   $('btn-hint-close').onclick = () => { $('install-hint').hidden = true; };
   $('notice').onclick = () => { $('notice').hidden = true; };
   $('update').onclick = () => h.update();

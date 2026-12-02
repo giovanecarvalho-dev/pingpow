@@ -2,7 +2,7 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.8.3',
+  VERSION: '0.8.4',
   VERSION_LABEL: 'v0.8 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -11,10 +11,10 @@ export const CONFIG = {
   // color: raquete, placar e HUD. O resto é a aparência das personagens provisórias (desenho por código),
   // tirada das fotos de referência: cabelo (e reflexo), pele, roupa, batom e detalhes.
   PLAYERS: {
-    a: { name: 'Jogadora A', color: '#ff5d8f', // trocar pelos nomes reais
+    a: { name: 'Lari', color: '#ff5d8f',
          hair: '#3a1f16', hairHi: '#7a3a22', skin: '#f3cdb4', eyes: '#4a2a1a', lips: '#e24f7c',
          top: '#e2384e', top2: '#fff4f4', stripes: true, tank: true, legs: '#34406e' }, // blusa de alcinha listrada
-    b: { name: 'Jogadora B', color: '#4cc9f0',
+    b: { name: 'Camzz', color: '#4cc9f0',
          hair: '#16121c', hairHi: '#3b3248', skin: '#dcac86', eyes: '#2a1a14', lips: '#c4566a',
          top: '#f1eee6', top2: '#d6d0c4', legs: '#26242c', necklace: true, wavy: true,
          tattoo: true }, // camiseta branca, calça preta, colar e tatuagem de onça com flores no ombro esquerdo
