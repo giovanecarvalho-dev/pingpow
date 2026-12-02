@@ -3,7 +3,7 @@
 // A versão nova baixa em segundo plano; o jogo aplica sozinho na próxima abertura
 // ou mostra "Nova versão — toque para atualizar".
 // NÃO editar VERSION nem a lista à mão: python3 tools/release.py <versão>
-const VERSION = '0.8.1';
+const VERSION = '0.8.2';
 const CACHE = 'pingpow-v' + VERSION;
 // <precache>
 const FILES = [

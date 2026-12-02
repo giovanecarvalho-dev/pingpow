@@ -15,13 +15,15 @@ const TUNE = { start: BALL.startSpeed, up: BALL.speedUp, max: BALL.maxSpeed };
 const tuneOf = (b) => b.tune || TUNE;
 
 export function createPaddle(side) {
-  return { side, x: CENTER_X, y: PADDLE_Y[side], vx: 0, target: CENTER_X, speedMul: 1, frozen: 0, armed: null, swing: 0 };
+  return { side, x: CENTER_X, y: PADDLE_Y[side], vx: 0, target: CENTER_X, speedMul: 1, frozen: 0, armed: null, swing: 0, touch: false };
 }
 
 export function stepPaddle(p, dt) {
   if (p.frozen > 0) p.frozen = Math.max(0, p.frozen - dt);
   if (p.swing > 0) p.swing = Math.max(0, p.swing - dt * 5); // animação da rebatida
-  const max = PADDLE.maxSpeed * p.speedMul * (p.frozen > 0 ? POWERS.freezeFactor : 1) * dt;
+  // touch: controlada pelo dedo (mais rápida, quase colada nele). Congelada, fica igual pra todas: freezeFactor × maxSpeed.
+  const base = p.frozen > 0 ? PADDLE.maxSpeed * POWERS.freezeFactor : p.touch ? PADDLE.touchSpeed : PADDLE.maxSpeed;
+  const max = base * p.speedMul * dt;
   const d = clamp(clamp(p.target, PMIN, PMAX) - p.x, -max, max);
   p.x += d;
   p.vx = d / dt;
@@ -95,7 +97,7 @@ function hit(b, p) {
     b.smash = true;
   }
   const up = p.side === 0 ? -1 : 1;
-  let vx = Math.sin(ang) * speed + PADDLE.spin * p.vx;
+  let vx = Math.sin(ang) * speed + PADDLE.spin * clamp(p.vx, -PADDLE.maxSpeed, PADDLE.maxSpeed); // efeito igual ao de antes da raquete rápida
   let vy = up * Math.cos(ang) * speed;
   const s = Math.hypot(vx, vy), ns = Math.min(s, cap);
   b.vx = vx * ns / s; b.vy = vy * ns / s; b.speed = ns;

@@ -473,17 +473,26 @@ function handleEvents(g, live) {
   m.events.length = 0;
 }
 
+// Raquete de quem joga (dedo daqui ou input da convidada, no host). Retorna false se o lado é da CPU.
+function humanInput(g, s) {
+  const p = g.m.paddles[s];
+  if (g.ais[s]) return false;
+  if (!(g.remote && g.remote[s])) applyInput(p);
+  else if (remoteIn) { p.target = remoteIn.x; p.speedMul = Math.min(1, Math.max(0.1, remoteIn.sm || 1)); p.touch = remoteIn.tc !== 0; }
+  return true;
+}
+
 function stepGame(g, dt, live) {
   const m = g.m;
-  for (const s of [0, 1]) {
-    const p = m.paddles[s];
-    if (g.ais[s]) updateAI(g.ais[s], m, g.pw, dt, (side) => doPower(g, side, live));
-    else if (g.remote && g.remote[s]) {
-      if (remoteIn) { p.target = remoteIn.x; p.speedMul = Math.min(1, Math.max(0.1, remoteIn.sm || 1)); }
-    } else applyInput(p);
-  }
+  for (const s of [0, 1]) if (!humanInput(g, s)) updateAI(g.ais[s], m, g.pw, dt, (side) => doPower(g, side, live));
   updateMatch(m, dt);
   handleEvents(g, live);
+}
+
+// Pausa de impacto: a bola e a CPU param, mas a raquete de quem joga continua seguindo o dedo
+// (no smash a pausa é de 0,11 s, e a raquete parada parecia atraso).
+function moveHumans(g, dt) {
+  for (const s of [0, 1]) if (humanInput(g, s)) stepPaddle(g.m.paddles[s], dt);
 }
 
 // Câmera lenta + zoom quando a bola já passou da raquete no ponto que fecha a partida.
@@ -535,7 +544,7 @@ function guestFrame(now, dt) {
     else applyInput(own);
     if (now - lastInput >= 1000 / NET.inputRate) {
       lastInput = now;
-      net.send({ t: 'i', x: Math.round((W - own.target) * 10) / 10, sm: own.speedMul, sq: ++inSeq });
+      net.send({ t: 'i', x: Math.round((W - own.target) * 10) / 10, sm: own.speedMul, tc: own.touch ? 1 : 0, sq: ++inSeq });
     }
   }
   stepPaddle(own, dt); // previsão local: a raquete dela responde na hora
@@ -623,7 +632,7 @@ function frame(now) {
     if (state === 'PLAYING' || state === 'GAME_OVER') guestFrame(now, dt);
   } else if (state === 'PLAYING') {
     let sim = dt;
-    if (hitStop > 0) { const h = Math.min(hitStop, sim); hitStop -= h; sim -= h; }
+    if (hitStop > 0) { const h = Math.min(hitStop, sim); hitStop -= h; sim -= h; if (game) moveHumans(game, h); }
     const rate = slow ? FX.slowMo : 1;
     acc += sim * rate;
     while (acc >= PHYS.step && state === 'PLAYING' && hitStop <= 0) {

@@ -66,6 +66,7 @@ export function resetInput() { pointers.clear(); targets[0] = targets[1] = null;
 // Aplica o input na raquete do lado indicado.
 export function applyInput(paddle) {
   const s = paddle.side;
+  paddle.touch = true;
   const left = s === 0 ? 'KeyA' : 'ArrowLeft', right = s === 0 ? 'KeyD' : 'ArrowRight';
   const dir = (keys.has(right) ? 1 : 0) - (keys.has(left) ? 1 : 0);
   if (dir) { paddle.target = paddle.x + dir * 200; targets[s] = null; }

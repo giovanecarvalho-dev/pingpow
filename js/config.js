@@ -2,7 +2,7 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.8.1',
+  VERSION: '0.8.2',
   VERSION_LABEL: 'v0.8 Conexão',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -22,7 +22,9 @@ export const CONFIG = {
   // px lógicos/s. Saque cruza a mesa em ~1,2 s (com 170 eram ~2 s: "bola lenta" na validação).
   // Teto do smash = 600 × 1,3 = 780 → 3,25 px por passo de 1/240 s, menos que o raio: não atravessa a raquete.
   BALL:   { radius: 4, startSpeed: 300, speedUp: 1.05, maxSpeed: 600, minVyFrac: 0.35 },
-  PADDLE: { w: 40, h: 6, maxSpeed: 520, maxBounceDeg: 60, spin: 0.15,
+  // maxSpeed: CPU (× o speed do nível), referência do congelar e teto do efeito que a raquete passa pra bola.
+  // touchSpeed: raquete de quem joga com o dedo (com 520 ela ficava ~0,2 s atrás do dedo; 02/12).
+  PADDLE: { w: 40, h: 6, maxSpeed: 520, touchSpeed: 1100, maxBounceDeg: 60, spin: 0.15,
             gap: 20,        // distância da raquete até a ponta da mesa
             outMargin: 26 }, // quanto a bola passa da raquete até virar ponto
   POWERS: { hitsToFill: 5, smashMult: 1.8, smashCapMult: 1.3,
