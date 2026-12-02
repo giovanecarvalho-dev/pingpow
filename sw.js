@@ -3,7 +3,7 @@
 // A versão nova baixa em segundo plano; o jogo aplica sozinho na próxima abertura
 // ou mostra "Nova versão — toque para atualizar".
 // NÃO editar VERSION nem a lista à mão: python3 tools/release.py <versão>
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const CACHE = 'pingpow-v' + VERSION;
 // <precache>
 const FILES = [
@@ -15,6 +15,7 @@ const FILES = [
   './js/config.js',
   './js/coop.js',
   './js/fx.js',
+  './js/icons.js',
   './js/input.js',
   './js/main.js',
   './js/match.js',

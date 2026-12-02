@@ -89,7 +89,7 @@ function miniHeart(g, x, y, s) {
 }
 
 // Estrelinha (5 pixels em cruz + pontas) e brilho (cruz que pisca) dos efeitos de rebatida das recompensas.
-const STAR = [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [3, 3]];
+const STAR = [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [2, 3], [3, 3], [1, 4], [3, 4]];
 function drawShape(g, p, k) {
   const x = Math.round(p.x), y = Math.round(p.y);
   g.globalAlpha = k > 0.75 ? 0.5 : 1;

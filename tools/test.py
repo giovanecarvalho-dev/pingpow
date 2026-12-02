@@ -67,6 +67,8 @@ def static_checks():
     record('sintaxe dos JS', t0, not bad, 'com erro: ' + ', '.join(bad))
     t0 = time.time(); code, text = run(['node', 'tools/sim_tunnel.mjs'])
     record('bola não atravessa a raquete (até o teto do smash)', t0, code == 0 and ' 0 atravessaram' in text, text)
+    t0 = time.time(); code, text = run(['node', 'tools/check_icons.mjs'])
+    record('ícones em pixel art (desenhos e nenhum emoji sem ícone)', t0, code == 0, text)
     t0 = time.time(); code, text = run([PY, 'tools/release.py', '--check'])
     record('service worker em dia (versão e lista do cache)', t0, code == 0, text)
 
@@ -77,7 +79,8 @@ def t_cpu(base):
     ok, text = browser('cpu', base + '/?debug=1&bot=easy', [
         ['until', vis('screen-over'), 240], SCORE,
         ['expect', PROG + '.hearts > 0 && ' + PROG + '.ach.first > 0', 'corações e página "Primeiro saque"'],
-        ['expect', '/\\+\\d+ ❤️/.test(document.getElementById("over-gain").textContent)', 'corações na tela de vitória'],
+        ['expect', '/\\+\\d+/.test(document.getElementById("over-gain").textContent) && !!document.querySelector("#over-gain .pi")', 'corações na tela de vitória'],
+        ['expect', NO_EMOJI, 'sem emoji na tela de vitória'],
         ['until', hid('screen-over'), 25], ['expect', vis('hud'), 'revanche começou']])
     record('CPU × CPU até o fim + revanche', t0, ok, text)
 
@@ -100,6 +103,8 @@ def t_local(base):
 # Modo Conexão, "Não deixa cair!": meta 1 (5 seguidas no ?debug=1) fecha e libera a meta 2; na meta 2 a bola cai e volta.
 COOP = 'gameDebug.coop()'
 PROG = 'gameDebug.progress()'
+# Nenhum emoji visível na tela (a interface usa ícones em pixel art, js/icons.js).
+NO_EMOJI = '!/[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B50}\\u{23E9}-\\u{23FF}]/u.test(document.body.innerText)'
 RALLY_INFO = 'document.querySelector("[data-coop=rally] small").textContent'
 def t_coop(base):
     t0 = time.time()
@@ -131,7 +136,10 @@ def t_coop(base):
 def t_album(base):
     t0 = time.time()
     ok, text = browser('album', base + '/?debug=1', BOOT + [
+        ['expect', NO_EMOJI, 'sem emoji no menu'],
+        ['tapsel', '#btn-coop'], ['wait', 0.5], ['expect', NO_EMOJI, 'sem emoji no menu Conexão'], ['tapsel', '#btn-coop-back'], ['wait', 0.4],
         ['tapsel', '#btn-album'], ['wait', 0.5],
+        ['expect', NO_EMOJI + ' && document.querySelectorAll("#album-pages .ic .pi").length === 26', 'álbum em pixel art'],
         ['expect', 'document.querySelectorAll("#album-pages .page").length === 26', '26 páginas'],
         ['expect', 'document.querySelectorAll("#album-pages .page:not(.locked)").length === 0', 'todas fechadas no começo'],
         ['tapsel', '#btn-album-back'], ['wait', 0.4],
@@ -174,6 +182,7 @@ def t_rewards(base):
         ['wait', 0.3],
         ['expect', item('night') + '.classList.contains("on") && ' + item('pearl') + '.classList.contains("on")', 'em uso marcado'],
         ['expect', 'JSON.stringify(' + PROG + '.use) === JSON.stringify({ table: "night", ball: "pearl", fx: "petals", music: "box" })', 'escolhas salvas'],
+        ['expect', NO_EMOJI + ' && document.querySelectorAll("#rewards-list .item .ic .pi").length === 16', 'recompensas em pixel art'],
         ['shot', 'recompensas'],
         ['tapsel', '#btn-rewards-back'], ['wait', 0.3], ['shot', 'menu-noite'],
         ['tapsel', '#btn-cpu'], ['wait', 0.3], ['tapsel', '[data-level="easy"]'], ['wait', 1.5],
@@ -305,7 +314,7 @@ def t_missions_online(base):
         ['until', vis('hud'), 45], ['wait', 2],
         ['expect', COOP + '.level === 5 && ' + COOP + '.blocks === 2', 'convidada vê os 2 obstáculos'],
         ['expect', COOP + '.time > 100 && ' + COOP + '.owners >= 3', 'convidada vê o tempo e a cor de cada objeto'],
-        ['expect', '/⏱/.test(document.getElementById("name-0").textContent)', 'tempo no HUD'],
+        ['expect', 'document.querySelector("#name-0 .pi") && /\\d/.test(document.getElementById("name-0").textContent)', 'tempo no HUD'],
         ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1]]
     with ThreadPoolExecutor(2) as ex:
         fh = ex.submit(browser, 'missions-host', base + '/?debug=1&bot=easy&online=1', host)
@@ -331,7 +340,7 @@ def t_bridge_online(base):
     guest = BOOT + [
         ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
         ['until', vis('hud'), 45], ['until', COOP + '.score >= 3', 40],
-        ['expect', '/⏱.*🌉/.test(document.getElementById("name-0").textContent)', 'tempo e ponte no HUD da convidada']] + end + [['wait', 2]]
+        ['expect', 'document.querySelectorAll("#name-0 .pi").length >= 2 && /%/.test(document.getElementById("name-0").textContent)', 'tempo e ponte no HUD da convidada']] + end + [['wait', 2]]
     with ThreadPoolExecutor(2) as ex:
         fh = ex.submit(browser, 'bridge-host', base + '/?debug=1&bot=easy&online=1', host)
         fg = ex.submit(browser, 'bridge-guest', base + '/?debug=1&bot=easy&online=1', guest)

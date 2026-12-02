@@ -37,6 +37,7 @@ export function resize() {
   canvas.height = Math.round(vh * dpr);
   view.dpr = dpr;
   view.scale = Math.min(vw / W, vh / H);
+  document.documentElement.style.setProperty('--px', view.scale.toFixed(3) + 'px'); // pixel do jogo na tela: tamanho dos ícones da interface
   view.ox = (vw - W * view.scale) / 2;
   view.oy = (vh - H * view.scale) / 2;
   // Mesmo gradiente que era o fundo CSS da vitória (circle at 50% 38%, farthest-corner).

@@ -4,6 +4,7 @@ import { drawPortrait } from './render.js';
 import { anim } from './sprites.js';
 import { progressOf } from './coop.js';
 import * as progress from './progress.js';
+import { rich, iconEl } from './icons.js';
 
 const { TEXTS, PLAYERS, POWERS, NET, COOP, ACHIEVEMENTS, REWARDS } = CONFIG;
 const $ = (id) => document.getElementById(id);
@@ -12,7 +13,7 @@ const screens = {
   online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
   card: $('screen-card'), cards: $('screen-cards'), album: $('screen-album'), rewards: $('screen-rewards'),
 };
-const POWER_ICON = { smash: '🔥', curve: '🌀', freeze: '❄️' };
+const POWER_ICON = { smash: 'fire', curve: 'curve', freeze: 'ice' }; // pixel art (js/icons.js)
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
 const STORE_KEY = 'pingpow.who', HINT_KEY = 'pingpow.hint', COOP_KEY = 'pingpow.coop.', CARDS_KEY = 'pingpow.cards';
 let toastTimer = 0, noticeTimer = 0, soundBack = 'menu', hostBack = 'online', coopKind = null;
@@ -43,12 +44,12 @@ function coopInfo() {
   for (const b of document.querySelectorAll('[data-coop]')) {
     const kind = b.dataset.coop, st = loadCoopStats(kind), locked = kind === 'bridge' && !secret;
     b.disabled = locked;
-    b.querySelector('.nm').textContent = locked ? TEXTS.secretName : TEXTS.coopNames[kind];
-    b.querySelector('small').textContent = locked ? TEXTS.secretInfo
+    rich(b.querySelector('.nm'), locked ? TEXTS.secretName : TEXTS.coopNames[kind]);
+    rich(b.querySelector('small'), locked ? TEXTS.secretInfo
       : kind === 'rally' ? (meta >= metas ? TEXTS.coopInfo.rallyFree : TEXTS.coopInfo.rally).replace('{i}', meta + 1).replace('{t}', metas).replace('{n}', st.best)
-      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', h);
+      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', h));
   }
-  $('btn-cards').textContent = TEXTS.myCards.replace('{n}', loadCards().length);
+  rich($('btn-cards'), TEXTS.myCards.replace('{n}', loadCards().length));
 }
 
 // Cartas escritas no jogo ({ t: texto, w: personagem de quem escreveu }), só neste celular.
@@ -72,7 +73,7 @@ function initCards() {
       row.className = 'card-row';
       txt.textContent = c.t;
       if (PLAYERS[c.w]) { const by = document.createElement('small'); by.textContent = TEXTS.cardBy.replace('{nome}', PLAYERS[c.w].name); txt.appendChild(by); }
-      del.className = 'icon'; del.textContent = '✕'; del.setAttribute('aria-label', 'Apagar');
+      del.className = 'icon'; rich(del, '✕'); del.setAttribute('aria-label', 'Apagar');
       del.onclick = () => { const all = loadCards(); all.splice(i, 1); saveCards(all); render(); };
       row.append(txt, del);
       return row;
@@ -100,11 +101,11 @@ function initCards() {
 export function showCard(text, title, local, hint = TEXTS.cardHint) {
   for (const id of ['card-1', 'card-2']) {
     const el = $(id);
-    el.querySelector('.card-from').textContent = title;
-    el.querySelector('.card-text').textContent = text;
+    rich(el.querySelector('.card-from'), title);
+    rich(el.querySelector('.card-text'), text);
   }
   $('card-2').hidden = !local;
-  $('card-hint').textContent = hint;
+  rich($('card-hint'), hint);
   $('card-hint').hidden = !hint;
   show('card');
 }
@@ -161,7 +162,7 @@ export function refreshPortraits() {
 
 function setPowerIcon(btn, p) {
   const a = anim(POWER_SPRITE[p]);
-  if (!a) { btn.textContent = POWER_ICON[p]; return; }
+  if (!a) { btn.replaceChildren(iconEl(POWER_ICON[p], 3)); return; }
   const img = new Image();
   img.src = a.img.src; img.alt = ''; img.className = 'picon';
   btn.replaceChildren(img);
@@ -171,7 +172,7 @@ export function initUI(h) {
   document.querySelectorAll('[data-text]').forEach((el) => {
     const k = el.dataset.text;
     if (k === 'TITLE') splitTitle(el);
-    else el.textContent = TEXTS[k];
+    else rich(el, TEXTS[k]);
   });
   document.title = CONFIG.TITLE;
   $('version').textContent = CONFIG.VERSION_LABEL;
@@ -220,6 +221,8 @@ export function initUI(h) {
   document.querySelectorAll('.vol').forEach((el) => initSlider(el, h));
   // O click que sai ao soltar o dedo do "Toque para jogar" cairia no botão do menu que aparece embaixo dele.
   screens.boot.addEventListener('pointerdown', (e) => { pressId = e.pointerId; pressAt = performance.now(); h.boot(); }, { once: true });
+  rich($('btn-pause'), '⏸');
+  rich($('btn-hint-close'), '✕');
   $('btn-hint-close').onclick = () => { $('install-hint').hidden = true; };
   $('notice').onclick = () => { $('notice').hidden = true; };
   $('update').onclick = () => h.update();
@@ -243,7 +246,7 @@ function fillLevels() {
     b.className = 'chip lvl';
     b.dataset.lvl = i + 1;
     b.disabled = i + 1 > open;
-    b.textContent = TEXTS.levelItem.replace('{n}', i + 1).replace('{nome}', lv.name) + (b.disabled ? ' 🔒' : i + 1 < open ? ' ✓' : '');
+    rich(b, TEXTS.levelItem.replace('{n}', i + 1).replace('{nome}', lv.name) + (b.disabled ? ' 🔒' : i + 1 < open ? ' ✓' : ''));
     return b;
   }));
 }
@@ -253,7 +256,7 @@ function initCoop(h) {
   let lvl = 1;
   $('btn-coop').onclick = () => { coopInfo(); show('coop'); };
   document.querySelectorAll('[data-coop]').forEach((b) => {
-    b.querySelector('.nm').textContent = TEXTS.coopNames[b.dataset.coop];
+    rich(b.querySelector('.nm'), TEXTS.coopNames[b.dataset.coop]);
     b.onclick = () => {
       const kind = b.dataset.coop, open = kind === 'sintonia' ? !levels.hidden : !where.hidden;
       const again = coopKind === kind && open;
@@ -276,7 +279,7 @@ function initCoop(h) {
   $('btn-coop-host').onclick = () => {
     const lv = coopKind === 'sintonia' ? ' · ' + TEXTS.levelItem.replace('{n}', lvl).replace('{nome}', COOP.sintonia.levels[lvl - 1].name)
       : coopKind === 'rally' ? ' · ' + metaName(startLevel('rally')) : '';
-    $('host-mode').textContent = TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind] + lv);
+    rich($('host-mode'), TEXTS.roomMode.replace('{modo}', TEXTS.coopNames[coopKind] + lv));
     $('host-mode').hidden = false;
     hostBack = 'coop';
     show('host');
@@ -338,7 +341,7 @@ export function setRoomCode(code) {
 // where: 'host' | 'join' · kind: '' | 'wait' (piscando; trava o Entrar) | 'err'
 export function netStatus(where, text, kind = '') {
   const el = $(where + '-status');
-  el.textContent = text;
+  rich(el, text);
   el.classList.toggle('err', kind === 'err');
   el.classList.toggle('blink', kind === 'wait');
   if (where === 'join') $('btn-join-go').disabled = kind === 'wait';
@@ -350,7 +353,7 @@ export function netWait(on) { $('net-wait').hidden = !on; }
 
 export function notice(text) {
   const el = $('notice');
-  el.textContent = text;
+  rich(el, text);
   el.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { el.hidden = true; }, 4500);
@@ -367,11 +370,11 @@ export function setPing(ms) {
 export function rematchWait(name) {
   const b = $('btn-rematch');
   b.disabled = true;
-  b.textContent = fill(TEXTS.rematchWait, name);
+  rich(b, fill(TEXTS.rematchWait, name));
 }
 
-export function overNote(text) { $('over-note').textContent = text; }
-export function overGain(text) { $('over-gain').textContent = text; }
+export function overNote(text) { rich($('over-note'), text); }
+export function overGain(text) { rich($('over-gain'), text); }
 
 // Aviso de página nova no álbum ou recompensa nova: um de cada vez, por cima de tudo, sem bloquear o toque.
 const unlocks = [];
@@ -384,8 +387,8 @@ function nextUnlock() {
   const el = $('unlock'), it = unlocks.shift();
   unlockBusy = !!it;
   if (!it) { el.hidden = true; return; }
-  el.querySelector('b').textContent = it[0];
-  el.querySelector('small').textContent = it[1];
+  rich(el.querySelector('b'), it[0]);
+  rich(el.querySelector('small'), it[1]);
   el.hidden = false;
   el.classList.remove('show');
   void el.offsetWidth;
@@ -413,8 +416,8 @@ export function refreshBadges() {
 function renderRewards(h) {
   const hearts = progress.hearts(), nx = progress.nextItem();
   const lines = [TEXTS.heartsTotal.replace('{h}', hearts),
-    nx ? TEXTS.rewardsNext.replace('{icon}', nx.icon).replace('{nome}', nx.name).replace('{n}', nx.at).replace('{f}', nx.at - hearts) : TEXTS.rewardsAll];
-  $('rewards-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+    nx ? TEXTS.rewardsNext.replace('{icon}', `{{item:${nx.id}}}`).replace('{nome}', nx.name).replace('{n}', nx.at).replace('{f}', nx.at - hearts) : TEXTS.rewardsAll];
+  $('rewards-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); rich(d, t); return d; }));
   $('rewards-list').replaceChildren(...Object.entries(REWARDS.slots).map(([slot, title]) => {
     const box = document.createElement('div'), lbl = document.createElement('p'), row = document.createElement('div');
     box.className = 'slot';
@@ -426,9 +429,9 @@ function renderRewards(h) {
       const owned = progress.owns(it);
       b.className = 'item' + (owned ? '' : ' locked') + (it.id === on ? ' on' : '');
       b.dataset.item = it.id;
-      ic.className = 'ic'; ic.textContent = it.icon;
+      ic.className = 'ic'; ic.append(iconEl('item:' + it.id, 2));
       nm.textContent = it.name;
-      st.textContent = it.id === on ? TEXTS.itemOn : owned ? TEXTS.itemUse : it.chest ? TEXTS.itemChest : TEXTS.itemLocked.replace('{n}', it.at);
+      rich(st, it.id === on ? TEXTS.itemOn : owned ? TEXTS.itemUse : it.chest ? TEXTS.itemChest : TEXTS.itemLocked.replace('{n}', it.at));
       b.disabled = !owned;
       b.onclick = () => { if (progress.equip(it.id)) { h.look(slot); renderRewards(h); } };
       b.append(ic, nm, st);
@@ -446,13 +449,13 @@ function renderAlbum() {
   const duo = duoLine();
   if (duo) lines.push(duo);
   if (progress.chests()) lines.push(TEXTS.albumChests.replace('{n}', progress.chests()));
-  $('album-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  $('album-stats').replaceChildren(...lines.map((t) => { const d = document.createElement('div'); rich(d, t); return d; }));
   $('album-pages').replaceChildren(...ACHIEVEMENTS.map((a) => {
     const at = progress.achAt(a.id), pg = document.createElement('div');
     pg.className = 'page' + (at ? '' : ' locked');
     const ic = document.createElement('span'), nm = document.createElement('b'), tx = document.createElement('p'), sm = document.createElement('small');
     ic.className = 'ic';
-    ic.textContent = at ? a.icon : '🔒';
+    ic.append(iconEl(at ? a.icon : 'lock', 2));
     nm.textContent = a.name;
     tx.textContent = at ? a.text : a.how;
     sm.textContent = at ? fmtDate(at) : '';
@@ -461,11 +464,11 @@ function renderAlbum() {
   }));
 }
 
-export function rematchAsk(name) { $('over-note').textContent = fill(TEXTS.rematchAsk, name); }
+export function rematchAsk(name) { rich($('over-note'), fill(TEXTS.rematchAsk, name)); }
 
 export function setMuteIcon(muted) {
-  document.querySelectorAll('.btn-sound').forEach((b) => { b.textContent = muted ? '🔇' : '🔊'; });
-  $('btn-mute').textContent = muted ? TEXTS.unmute : TEXTS.mute;
+  document.querySelectorAll('.btn-sound').forEach((b) => rich(b, muted ? '🔇' : '🔊'));
+  rich($('btn-mute'), muted ? TEXTS.unmute : TEXTS.mute);
   $('screen-sound').classList.toggle('muted', muted);
 }
 
@@ -508,7 +511,7 @@ export function updateHud(m, pw, cpu = [false, false], co = null) {
     for (const s of [0, 1]) {
       const sc = $('score-' + s), nm = $('name-' + s), bi = $('bar-' + s);
       if (sc.textContent !== n) sc.textContent = n;
-      if (nm.textContent !== info) nm.textContent = info;
+      rich(nm, info); // só refaz se mudou
       if (bi.style.width !== wd) bi.style.width = wd;
       bi.parentElement.classList.toggle('full', wd === '100%');
       $('power-' + s).hidden = true;
@@ -543,8 +546,9 @@ export function toast(text, secs = 1, kind = '', sub = '') {
   for (const s of [0, 1]) {
     const el = $('toast-' + s);
     el.className = 'toast ' + kind;
-    el.textContent = text;
-    if (sub) { const sm = document.createElement('small'); sm.textContent = sub; el.appendChild(sm); }
+    el.__rich = null; // o <small> abaixo muda o conteúdo: sempre refaz
+    rich(el, text);
+    if (sub) { const sm = document.createElement('small'); rich(sm, sub); el.appendChild(sm); }
     void el.offsetWidth;
     el.classList.add('show');
   }
@@ -554,17 +558,17 @@ export function toast(text, secs = 1, kind = '', sub = '') {
 
 export function showOver(m, name) {
   const key = m.keys[m.winner];
-  $('over-msg').textContent = fill(CONFIG.WIN_MESSAGE, name);
-  $('over-score').textContent = `${m.score[0]} × ${m.score[1]}`;
-  $('over-gain').textContent = '';
+  rich($('over-msg'), fill(CONFIG.WIN_MESSAGE, name));
+  rich($('over-score'), `${m.score[0]} × ${m.score[1]}`);
+  rich($('over-gain'), '');
   const box = $('over-portrait');
   box.textContent = '';
   box.parentElement.classList.remove('duo');
   box.style.setProperty('--pc', PLAYERS[key].color);
   box.appendChild(portrait(key));
-  $('over-note').textContent = '';
+  rich($('over-note'), '');
   $('btn-rematch').disabled = false;
-  $('btn-rematch').textContent = TEXTS.rematch;
+  rich($('btn-rematch'), TEXTS.rematch);
   show('over');
 }
 
@@ -578,17 +582,17 @@ function sintoniaInfo(c, h) {
 
 // Fim de nível do Modo Conexão: as duas juntas no retrato.
 export function showCoopOver(m, title, sub, next) {
-  $('over-msg').textContent = title;
-  $('over-score').textContent = sub;
-  $('over-gain').textContent = '';
+  rich($('over-msg'), title);
+  rich($('over-score'), sub);
+  rich($('over-gain'), '');
   const box = $('over-portrait');
   box.textContent = '';
   box.parentElement.classList.add('duo');
   box.style.setProperty('--pc', '#ff9ec4');
   box.append(portrait(m.keys[0]), portrait(m.keys[1]));
-  $('over-note').textContent = '';
+  rich($('over-note'), '');
   $('btn-rematch').disabled = false;
-  $('btn-rematch').textContent = next;
+  rich($('btn-rematch'), next);
   show('over');
 }
 

@@ -13,6 +13,7 @@
   --pink: #ff5d8f;
   --blue: #c77dff; /* lilás: sombra do título (paleta romântica) */
   --rose: #ffb3d9;
+  --px: 1.44px; /* 1 pixel do jogo na tela (o render atualiza): tamanho dos ícones em pixel art */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
@@ -352,3 +353,14 @@ input.code:focus { border-color: var(--accent); }
 .item.locked { background: rgba(255, 246, 250, .08); color: #e8d0f0; border: 3px dashed rgba(255, 158, 196, .45); box-shadow: none; }
 .item.locked .ic { filter: grayscale(.8); opacity: .55; }
 .item:not(:disabled):active { transform: translateY(2px); }
+
+/* ---------- Ícones em pixel art (js/icons.js) no lugar dos emojis ---------- */
+/* 1 pixel do ícone = 1 pixel do jogo × --k (1 no texto pequeno; 2 em botões grandes, títulos e avisos) */
+.pi {
+  display: inline-block; width: calc(var(--w) * var(--px) * var(--k, 1)); height: calc(var(--h) * var(--px) * var(--k, 1));
+  image-rendering: pixelated; vertical-align: middle; margin: -0.15em .12em 0; pointer-events: none;
+}
+.big, h2, .toast, #btn-pause, .btn-sound, #rotate p { --k: 2; }
+.big small, .toast small, .card-row .icon { --k: 1; }
+.ic .pi { margin: 0; }
+.power .pi { display: block; margin: auto; }

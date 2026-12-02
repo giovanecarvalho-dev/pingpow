@@ -249,8 +249,8 @@ const addHearts = (n) => progress.addHearts(n);
 
 // Página nova no álbum ou recompensa nova: aviso por cima de tudo (no jogo, nos menus e nas telas de fim).
 progress.onUnlock((kind, d) => {
-  if (kind === 'ach') ui.unlockBanner(TEXTS.achNew, TEXTS.achSub.replace('{icon}', d.icon).replace('{nome}', d.name).replace('{h}', CONFIG.REWARDS.achHearts));
-  else ui.unlockBanner(TEXTS.itemNew, TEXTS.itemSub.replace('{icon}', d.icon).replace('{nome}', d.name));
+  if (kind === 'ach') ui.unlockBanner(TEXTS.achNew, TEXTS.achSub.replace('{icon}', `{{${d.icon}}}`).replace('{nome}', d.name).replace('{h}', CONFIG.REWARDS.achHearts));
+  else ui.unlockBanner(TEXTS.itemNew, TEXTS.itemSub.replace('{icon}', `{{item:${d.id}}}`).replace('{nome}', d.name));
   if (state === 'MENU') ui.refreshBadges();
   sfx.ready();
 });
@@ -496,11 +496,11 @@ function onChest(g, e, live) {
   let title = TEXTS.chestTitle, text, hint = '';
   if (rw.t === 'item') {
     const it = progress.itemOf(rw.id);
-    if (it && progress.grant(it.id, true)) { text = TEXTS.chestItem.replace('{icon}', it.icon).replace('{nome}', it.name); hint = TEXTS.chestHint; }
+    if (it && progress.grant(it.id, true)) { text = TEXTS.chestItem.replace('{icon}', `{{item:${it.id}}}`).replace('{nome}', it.name); hint = TEXTS.chestHint; }
     else { // este celular já tinha (no online, cada uma tem as suas): vira corações
       const n = CONFIG.CHEST.hearts[0];
       addHearts(n);
-      text = it ? TEXTS.chestOwned.replace('{icon}', it.icon).replace('{nome}', it.name).replace('{n}', n) : TEXTS.chestHearts.replace('{n}', n);
+      text = it ? TEXTS.chestOwned.replace('{icon}', `{{item:${it.id}}}`).replace('{nome}', it.name).replace('{n}', n) : TEXTS.chestHearts.replace('{n}', n);
     }
   } else if (rw.t === 'card') {
     title = PLAYERS[rw.by] ? TEXTS.chestCard.replace('{nome}', PLAYERS[rw.by].name) : TEXTS.cardTitle;
