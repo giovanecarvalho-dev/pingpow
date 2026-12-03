@@ -4,7 +4,8 @@
 // 'sintonia' = "Nossa Sintonia" (níveis: os objetos da mesa enchem a barra ou cumprem as missões) ·
 // 'bridge' = "Distância não separa" (cada rebatida constrói a ponte entre as duas cidades, contra o tempo).
 import { CONFIG } from './config.js';
-import { stepBall, stepPaddle, launchBall, placeServe, restartFlight, clamp } from './physics.js';
+import { stepBall, stepPaddle, restartFlight, clamp } from './physics.js';
+import { serveStep, rallySteps } from './match.js';
 
 const { COOP, RULES, TABLE: T, BALL, DEBUG, CHEST } = CONFIG;
 const rand = ([a, b]) => a + Math.random() * (b - a);
@@ -104,8 +105,8 @@ function updateChest(m, c, dt) {
   }
 }
 
-// Bola nos obstáculos: rebate como numa parede.
-function hitBlocks(m, c) {
+// Bola nos obstáculos: rebate como numa parede. (Online, a convidada também roda, na bola dela.)
+export function hitBlocks(m, c) {
   const b = m.ball, r = BALL.radius;
   for (const k of c.blocks) {
     const nx = clamp(b.x, k.x - k.w / 2, k.x + k.w / 2), ny = clamp(b.y, k.y - k.h / 2, k.y + k.h / 2);
@@ -190,7 +191,7 @@ function touchObj(m, c) {
 }
 
 export function updateCoop(m, dt) {
-  const c = m.coop, cfg = COOP[c.kind];
+  const c = m.coop;
   for (const p of m.paddles) stepPaddle(p, dt);
   if (m.phase === 'over') return;
   if (c.kind === 'sintonia') updateObjs(c, dt);
@@ -205,53 +206,51 @@ export function updateCoop(m, dt) {
     }
   }
 
-  if (m.phase === 'serve') {
-    placeServe(m.ball, m.paddles[m.server]);
-    m.timer -= dt;
-    if (m.timer <= 0) {
-      launchBall(m.ball, m.server);
-      m.phase = 'rally';
-      m.events.push({ type: 'launch', side: m.server });
-    }
-  } else if (m.phase === 'rally') {
-    const from = m.events.length, b = m.ball;
-    const lost = stepBall(b, m.paddles, dt, m.events);
-    if (c.blocks.length) hitBlocks(m, c);
-    for (let i = from, n = m.events.length; i < n; i++) {
-      const e = m.events[i];
-      if (e.type !== 'hit') continue;
-      e.rally = c.streak = ++m.rally;
-      c.last = e.side;
-      if (c.kind === 'bridge') { // a ponte cresce a cada rebatida, mais rápido com sequência maior
-        const before = Math.floor(progressOf(c) * cfg.planks);
-        c.score = Math.min(c.goal, c.score + cfg.perHit * Math.min(cfg.maxMult, 1 + c.streak * cfg.streakBonus));
-        if (Math.floor(progressOf(c) * cfg.planks) > before) m.events.push({ type: 'plank', x: T.x + T.w / 2, y: NET_Y });
-        if (c.score >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'built' }); return; }
-        continue;
-      }
-      if (c.kind !== 'rally') continue;
-      if (c.streak % cfg.heartEvery === 0) { c.hearts++; m.events.push({ type: 'heart', n: 1, ...spot(c) }); }
-      if (c.streak % cfg.bonusEvery === 0) { c.hearts += cfg.bonusHearts; m.events.push({ type: 'bonus', n: cfg.bonusHearts }); }
-      if (c.goal && c.streak >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'goal', level: c.level, n: c.streak }); return; }
-    }
-    // Objetos (cartas e sintonia): só contam depois de pelo menos uma rebatida.
-    if (m.rally >= 1 && c.objs.length && touchObj(m, c)) return;
-    if (lost >= 0) {
-      m.events.push({ type: 'drop', side: lost, x: b.x, y: b.y, streak: m.rally });
-      m.rally = c.streak = 0;
-      if (c.missions) { const t = (c.missions[c.mi] || {}).t; if (t === 'hearts' || t === 'alternate') c.mp = { k: 0, a: c.mp.a, b: c.mp.b, w: -1 }; }
-      m.server = lost; // quem deixou cair saca
-      m.phase = 'point';
-      m.timer = COOP.dropPause;
-    }
-  } else if (m.phase === 'point') {
+  if (m.phase === 'serve') serveStep(m, dt);
+  else if (m.phase === 'rally') rallySteps(m, dt, coopStep);
+  else if (m.phase === 'point') {
     m.timer -= dt;
     if (m.timer <= 0) {
       if (c.kind === 'letters' && !c.objs.length) c.objs.push(newObj(c, 'letter'));
       m.phase = 'serve';
       m.timer = RULES.serveDelay;
       m.ball.curve = 0; m.ball.smash = false;
-      m.events.push({ type: 'serve', side: m.server, mp: -1 });
+      m.events.push({ type: 'serve', side: m.server, mp: -1, n: m.ball.n });
     }
+  }
+}
+
+// Um passo da bola em jogo no Modo Conexão: obstáculos, rebatidas (sequência, ponte, corações, meta), objetos e queda.
+function coopStep(m, dt) {
+  const c = m.coop, cfg = COOP[c.kind];
+  const from = m.events.length, b = m.ball;
+  const lost = stepBall(b, m.paddles, dt, m.events);
+  if (c.blocks.length) hitBlocks(m, c);
+  for (let i = from, n = m.events.length; i < n; i++) {
+    const e = m.events[i];
+    if (e.type !== 'hit') continue;
+    e.rally = c.streak = ++m.rally;
+    c.last = e.side;
+    if (c.kind === 'bridge') { // a ponte cresce a cada rebatida, mais rápido com sequência maior
+      const before = Math.floor(progressOf(c) * cfg.planks);
+      c.score = Math.min(c.goal, c.score + cfg.perHit * Math.min(cfg.maxMult, 1 + c.streak * cfg.streakBonus));
+      if (Math.floor(progressOf(c) * cfg.planks) > before) m.events.push({ type: 'plank', x: T.x + T.w / 2, y: NET_Y });
+      if (c.score >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'built' }); return; }
+      continue;
+    }
+    if (c.kind !== 'rally') continue;
+    if (c.streak % cfg.heartEvery === 0) { c.hearts++; m.events.push({ type: 'heart', n: 1, ...spot(c) }); }
+    if (c.streak % cfg.bonusEvery === 0) { c.hearts += cfg.bonusHearts; m.events.push({ type: 'bonus', n: cfg.bonusHearts }); }
+    if (c.goal && c.streak >= c.goal) { c.won = true; m.phase = 'over'; m.events.push({ type: 'goal', level: c.level, n: c.streak }); return; }
+  }
+  // Objetos (cartas e sintonia): só contam depois de pelo menos uma rebatida.
+  if (m.rally >= 1 && c.objs.length && touchObj(m, c)) return;
+  if (lost >= 0) {
+    m.events.push({ type: 'drop', side: lost, x: b.x, y: b.y, streak: m.rally });
+    m.rally = c.streak = 0;
+    if (c.missions) { const t = (c.missions[c.mi] || {}).t; if (t === 'hearts' || t === 'alternate') c.mp = { k: 0, a: c.mp.a, b: c.mp.b, w: -1 }; }
+    m.server = lost; // quem deixou cair saca
+    m.phase = 'point';
+    m.timer = COOP.dropPause;
   }
 }

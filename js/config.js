@@ -2,7 +2,7 @@
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
 export const CONFIG = {
-  VERSION: '0.9.2',
+  VERSION: '0.9.3',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -219,8 +219,9 @@ export const CONFIG = {
   NET: {
     prefix: 'pingpow-',                 // Peer ID do host = prefix + código da sala
     codeLen: 4, codeChars: 'ABCDEFGHJKMNPQRSTUVWXYZ', // só letras, sem O, I e L
-    inputRate: 60, snapRate: 30,        // mensagens/s: convidada → host (dedo) e host → convidada (snapshots)
-    interpDelay: 0.1,                   // s de buffer da convidada pra interpolar os snapshots
+    // mensagens/s: convidada → host (onde a raquete dela está) e host → convidada (snapshots), pelo canal rápido.
+    // A bola não depende deles: cada uma decide a própria rebatida no seu celular (sync.js).
+    inputRate: 60, snapRate: 60,
     pingEvery: 1, timeout: 3,           // s entre pings · s sem nenhuma mensagem = conexão caiu
     reconnectSecs: 10, retryEvery: 2,   // s tentando reconectar antes de voltar ao menu · s entre tentativas
     joinTimeout: 20,                    // s pra criar/entrar numa sala (o servidor leva até ~10 s pra dizer que a sala não existe)

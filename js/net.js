@@ -1,22 +1,39 @@
-// Online: conexão P2P com PeerJS (WebRTC). Sala com código, ping, queda e reconexão.
+// Online: conexão P2P com PeerJS (WebRTC). Sala com código, ping, relógio da outra, queda e reconexão.
 // Não sabe nada do jogo: entrega mensagens (objetos JSON) e avisa quando a conexão cai ou volta.
+// Dois canais na mesma conexão: o do PeerJS (confiável e em ordem: eventos, vereditos, pausa…) e o "rápido"
+// (sem ordem e sem reenvio, como UDP: dedo e snapshots, ~60/s). No rápido, um pacote perdido no 4G não
+// segura os seguintes; o próximo já traz o estado novo.
 import { CONFIG } from './config.js';
 
 const { NET } = CONFIG;
-let peer = null, conn = null, pending = null;
+let peer = null, conn = null, pending = null, fast = null;
 let role = null;           // 'host' | 'guest' | null
 let code = '', sid = '';   // sid: identifica a convidada quando ela reconecta
 let started = false;       // a convidada já entrou na sala
 let h = {};                // callbacks: code, ready, message, lost, back, fail, warn
 let lastRecv = 0, lastPing = 0, lastTry = 0, lostAt = 0, lost = false, ping = 0;
-let timer = 0, joinTimer = 0, lib = null;
+let timer = 0, joinTimer = 0, lib = null, startedAt = 0;
+// Relógio da outra: clk = hora dela − a minha (performance.now). Estilo NTP: de cada ping, fica a amostra
+// que voltou mais rápido (a de menor atraso dá a estimativa mais justa).
+let clk = 0, clkOk = false, samples = [];
+let relay = false; // a conexão passa por um servidor TURN (sem caminho direto entre os celulares)
 
 export const getRole = () => role;
 export const getPing = () => ping;
+export const isRelay = () => relay;
 export const isLost = () => lost;
 export const active = () => role !== null;
+// Hora da outra jogadora agora (ms, no relógio dela) e a hora local de um instante do relógio dela.
+export const remoteNow = () => performance.now() + clk;
+export const toLocal = (ts) => ts - clk;
+export const toRemote = (t) => t + clk;
+export const clockOk = () => clkOk;
 // ?debug=1: netDebug.drop() derruba a conexão (testa a reconexão).
-if (CONFIG.DEBUG) window.netDebug = { drop: () => conn && conn.close(), state: () => ({ role, lost, ping, open: !!(conn && conn.open) }) };
+// &lag=80&jit=20&loss=0.05: atraso de ida (ms), variação e perda no canal rápido, pra testar como no 4G.
+const P = new URLSearchParams(location.search);
+const LAG = CONFIG.DEBUG ? +P.get('lag') || 0 : 0, JIT = CONFIG.DEBUG ? +P.get('jit') || 0 : 0, LOSS = CONFIG.DEBUG ? +P.get('loss') || 0 : 0;
+if (CONFIG.DEBUG) window.netDebug = { drop: () => conn && conn.close(),
+  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, fast: !!(fast && fast.readyState === 'open'), open: !!(conn && conn.open) }) };
 
 function loadLib() {
   if (window.Peer) return Promise.resolve();
@@ -38,8 +55,71 @@ function newCode() {
   return c;
 }
 
+// Atraso artificial (só no ?debug=1&lag=…). No canal confiável a ordem se mantém.
+let lagLast = 0;
+function later(fn, ordered) {
+  if (!LAG && !JIT) { fn(); return; }
+  let at = performance.now() + LAG + Math.random() * JIT;
+  if (ordered) { at = Math.max(at, lagLast); lagLast = at; }
+  setTimeout(fn, at - performance.now());
+}
+
+// Canal confiável e em ordem (o do PeerJS).
 export function send(msg) {
-  if (conn && conn.open) try { conn.send(msg); } catch { /* canal fechando */ }
+  const c = conn;
+  if (c && c.open) later(() => { if (c.open) try { c.send(msg); } catch { /* canal fechando */ } }, true);
+}
+
+// Canal rápido (sem ordem, sem reenvio). Se ainda não abriu (ou o navegador não deixou), vai pelo confiável.
+export function sendFast(msg) {
+  const f = fast;
+  if (!f || f.readyState !== 'open' || f.bufferedAmount > 64000) { send(msg); return; }
+  if (LOSS && Math.random() < LOSS) return;
+  const data = JSON.stringify(msg);
+  later(() => { if (f.readyState === 'open') try { f.send(data); } catch { /* fechando */ } }, false);
+}
+
+// Cria o canal rápido na conexão WebRTC que o PeerJS abriu. "negotiated" com o mesmo id nos dois lados:
+// abre sem nova negociação. Se der erro, segue tudo pelo canal do PeerJS.
+function openFast(c) {
+  closeFast();
+  const pc = c.peerConnection;
+  if (!pc) return;
+  try {
+    const f = fast = pc.createDataChannel('fast', { negotiated: true, id: 512, ordered: false, maxRetransmits: 0 });
+    f.onmessage = (e) => {
+      if (f !== fast) return;
+      let msg = null;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg && typeof msg === 'object') receive(msg);
+    };
+  } catch { fast = null; }
+  checkRelay(c);
+}
+
+function closeFast() {
+  if (fast) try { fast.close(); } catch { /* ignora */ }
+  fast = null;
+}
+
+// A conexão é direta ou passa por servidor (TURN)? Pelo par de candidatos escolhido no getStats.
+async function checkRelay(c) {
+  const pc = c.peerConnection;
+  if (!pc || !pc.getStats) return;
+  for (let i = 0; i < 6 && c === conn; i++) {
+    try {
+      const st = await pc.getStats();
+      let pair = null;
+      st.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+      if (!pair) st.forEach((r) => { if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) pair = pair || r; });
+      if (pair) {
+        const a = st.get(pair.localCandidateId), b = st.get(pair.remoteCandidateId);
+        relay = !!((a && a.candidateType === 'relay') || (b && b.candidateType === 'relay'));
+        return;
+      }
+    } catch { return; }
+    await new Promise((ok) => setTimeout(ok, 1500));
+  }
 }
 
 // ---------- Host ----------
@@ -80,6 +160,7 @@ function accept(c) {
       if (conn && conn !== c) try { conn.close(); } catch { /* já fechou */ }
       conn = c; sid = msg.sid;
       c.send({ t: 'welcome' });
+      openFast(c);
       touch();
       if (again) back(); else { startTimer(); h.ready?.(); }
     } else if (c === conn) receive(msg);
@@ -120,6 +201,7 @@ function dial() {
     if (msg.t === 'welcome') {
       if (conn && conn !== c) try { conn.close(); } catch { /* ignora */ }
       conn = c; pending = null;
+      openFast(c);
       touch();
       if (started) back();
       else { started = true; clearTimeout(joinTimer); startTimer(); h.ready?.(); }
@@ -132,9 +214,21 @@ function dial() {
 // ---------- Comum ----------
 function receive(msg) {
   touch();
-  if (msg.t === 'ping') send({ t: 'pong', ts: msg.ts });
-  else if (msg.t === 'pong') { const rtt = performance.now() - msg.ts; ping = ping ? Math.round(ping * 0.6 + rtt * 0.4) : Math.round(rtt); }
+  if (msg.t === 'ping') sendFast({ t: 'pong', ts: msg.ts, h: performance.now() });
+  else if (msg.t === 'pong') pong(msg);
   else h.message?.(msg);
+}
+
+function pong(msg) {
+  const now = performance.now(), rtt = now - msg.ts;
+  if (!(rtt >= 0) || rtt > 5000) return;
+  ping = ping ? Math.round(ping * 0.6 + rtt * 0.4) : Math.round(rtt);
+  if (typeof msg.h !== 'number') return;
+  samples.push({ rtt, off: msg.h - (msg.ts + now) / 2 });
+  if (samples.length > 16) samples.shift();
+  let best = samples[0];
+  for (const x of samples) if (x.rtt < best.rtt) best = x;
+  clk = best.off; clkOk = true;
 }
 
 function touch() {
@@ -144,14 +238,17 @@ function touch() {
 
 function startTimer() {
   clearInterval(timer);
-  lastRecv = lastPing = performance.now();
-  timer = setInterval(tick, 250);
+  lastRecv = lastPing = startedAt = performance.now();
+  timer = setInterval(tick, 200);
+  sendFast({ t: 'ping', ts: lastPing });
 }
 
 function tick() {
   const now = performance.now();
   if (!lost) {
-    if (now - lastPing >= NET.pingEvery * 1000) { lastPing = now; send({ t: 'ping', ts: now }); }
+    // Nos primeiros segundos, pinga mais vezes: o relógio da outra fica certo antes do primeiro saque.
+    const every = now - startedAt < 4000 ? 0.2 : NET.pingEvery;
+    if (now - lastPing >= every * 1000 - 5) { lastPing = now; sendFast({ t: 'ping', ts: now }); }
     if (now - lastRecv > NET.timeout * 1000) goLost();
     return;
   }
@@ -197,7 +294,9 @@ export function leave(bye = false) {
   setTimeout(() => { // dá tempo da última mensagem sair
     for (const x of [c, q]) if (x) try { x.close(); } catch { /* ignora */ }
     if (p) try { p.destroy(); } catch { /* ignora */ }
-  }, bye ? 300 : 0);
+  }, bye ? 300 + LAG + JIT : 0);
+  closeFast();
   peer = conn = pending = null;
   role = null; started = false; lost = false; ping = 0; h = {};
+  clk = 0; clkOk = false; samples = []; relay = false;
 }

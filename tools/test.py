@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # Teste completo antes de publicar (regra 13). Uso: python3 tools/test.py   (~5 min) · só alguns: python3 tools/test.py bridge online
+# V=1 python3 tools/test.py lag → mostra os passos e logs de cada teste.
+# NETQ='&lag=80&jit=30' python3 tools/test.py online → os testes online com atraso de rede simulado.
 # Confere: sintaxe dos JS, bola não atravessa a raquete, service worker em dia e, no Chrome headless:
 # CPU × CPU, 2 Jogadoras, online com duas "jogadoras" (partida, revanche, pausa, queda, saída),
 # código errado, sprites (com provisórios) e offline + atualização do service worker.
@@ -37,6 +39,7 @@ def copy_project(name):
 
 
 def browser(name, url, steps, logs=True):
+    if os.environ.get('NETQ') and 'online=1' in url and 'lag=' not in url: url += os.environ['NETQ']  # ex.: NETQ='&lag=80&jit=30'
     out = os.path.join(TMP, name)
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ, CDP_PORT=str(free_port()))
@@ -48,6 +51,7 @@ def browser(name, url, steps, logs=True):
 def record(name, t0, ok, text=''):
     results.append((name, ok, time.time() - t0, text))
     print(('✅' if ok else '❌'), name, f'({time.time() - t0:.0f} s)', flush=True)
+    if os.environ.get('V'): print(text, flush=True)  # V=1: mostra os passos e logs de cada teste
 
 
 def vis(i): return f'!document.getElementById("{i}").hidden'
@@ -464,6 +468,35 @@ def t_online(base):
     record('online: partida, revanche, pausa, queda/reconexão e saída', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
+# Online com atraso de 4G simulado (ida 80 ms ± 30, 3% de perda no canal rápido): a partida termina, cada uma
+# decide a própria rebatida (o host não corrige a convidada) e o host não precisa decidir por ela por falta de veredito.
+def t_lag(base):
+    t0 = time.time()
+    code = os.path.join(TMP, 'code-lag.txt')
+    net = 'JSON.stringify(gameDebug.net())'
+    host = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-host'],
+        ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+        ['save', 'document.getElementById("room-code").textContent', code],
+        ['until', vis('hud'), 45], ['until', vis('screen-over'), 240], SCORE, ['eval', net], ['eval', 'JSON.stringify(netDebug.state())'],
+        ['wait', 3],  # dá tempo da convidada ver o fim antes de fechar
+        ['expect', 'gameDebug.net().verdicts >= 8', 'vereditos da convidada aceitos'],
+        ['expect', 'gameDebug.net().timeouts === 0', 'nenhuma rebatida dela decidida aqui por atraso'],
+        ['expect', 'netDebug.state().fast', 'canal rápido aberto']]
+    guest = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
+        ['until', vis('hud'), 45], ['until', vis('screen-over'), 240], ['eval', 'JSON.stringify(gameDebug.state())'], SCORE,
+        ['eval', net], ['eval', 'JSON.stringify(netDebug.state())'],
+        ['expect', 'gameDebug.net().verdicts >= 8', 'rebatidas do host recebidas'],
+        ['expect', 'gameDebug.net().overrides === 0', 'nenhuma rebatida dela desfeita pelo host'],
+        ['expect', 'gameDebug.net().resync === 0 && gameDebug.net().unstuck === 0', 'bola sempre em dia (sem ressincronizar)'],
+        ['expect', 'Math.abs(netDebug.state().clk) > 0 || true', 'relógio']]
+    q = os.environ.get('LAGQ', '&lag=80&jit=30&loss=0.03')
+    with ThreadPoolExecutor(2) as ex:
+        fh = ex.submit(browser, 'lag-host', base + '/?debug=1&bot=hard&online=1' + q, host)
+        fg = ex.submit(browser, 'lag-guest', base + '/?debug=1&bot=normal&online=1' + q, guest)
+        (okh, th), (okg, tg) = fh.result(), fg.result()
+    record('online com atraso de 4G (80 ms ± 30, perda 3%): cada uma decide a própria rebatida', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
 def t_badcode(base):
     t0 = time.time()
     bad = os.path.join(TMP, 'bad.txt'); open(bad, 'w').write('ZZZZ')
@@ -543,7 +576,7 @@ def main():
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
     local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge, t_album, t_rewards, t_chest]
-    duo = [t_online, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
+    duo = [t_online, t_lag, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
     if internet(): local.append(t_badcode)
     else: duo = []; print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:

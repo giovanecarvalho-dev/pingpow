@@ -288,8 +288,8 @@ input.code {
 input.code:focus { border-color: var(--accent); }
 .net-status { min-height: 1.3em; max-width: 86vw; }
 .net-status.err { color: #ff8fa3; }
-#net-ping { position: absolute; right: calc(var(--sar) + 6px); top: calc(50% + 26px); width: 40px; text-align: center;
-  font-size: 13.5px; color: #7cf29a; text-shadow: 1px 1px 0 #000; }
+#net-ping { position: absolute; right: calc(var(--sar) + 6px); top: calc(50% + 26px); min-width: 40px; text-align: center;
+  font-size: 13.5px; color: #7cf29a; text-shadow: 1px 1px 0 #000; white-space: pre-line; line-height: 1; }
 #net-ping.mid { color: var(--accent); }
 #net-ping.bad { color: #ff6b81; }
 #over-note { color: var(--accent); min-height: 1.2em; }

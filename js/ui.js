@@ -359,9 +359,10 @@ export function notice(text) {
   noticeTimer = setTimeout(() => { el.hidden = true; }, 4500);
 }
 
-export function setPing(ms) {
+// relay: a conexão passa por um servidor (o 4G não deixou ligar direto): mostra, porque explica um ping alto.
+export function setPing(ms, relay = false) {
   const el = $('net-ping');
-  const t = ms ? ms + ' ms' : '…';
+  const t = (ms ? ms + ' ms' : '…') + (relay ? '\nservidor' : '');
   if (el.textContent !== t) el.textContent = t;
   el.classList.toggle('mid', ms > 120 && ms <= 250);
   el.classList.toggle('bad', ms > 250);

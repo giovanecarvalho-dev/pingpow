@@ -5,7 +5,7 @@ import { createMatch, updateMatch, isWin } from './match.js';
 import { levelOf, spawnChest } from './coop.js';
 import { initRender, draw, toLogical, refreshBackground, addTableHeart, takeTableHearts, setTheme } from './render.js';
 import { loadSprites } from './sprites.js';
-import { PADDLE_Y, stepPaddle } from './physics.js';
+import { PADDLE_Y, stepPaddle, holdOf, simClock } from './physics.js';
 import * as ui from './ui.js';
 import * as fx from './fx.js';
 import { createPowers, onHit, activate } from './powers.js';
@@ -14,7 +14,7 @@ import * as audio from './audio.js';
 import * as net from './net.js';
 import * as pwa from './pwa.js';
 import * as progress from './progress.js';
-import { snapshot, packEvent, createReplica, pushSnap, pushEvents, updateReplica } from './sync.js';
+import { snapshot, packEvent, createReplica, pushSnap, pushEvents, takeEvents, applySnap, stepReplica, verdictOf } from './sync.js';
 
 const { PHYS, TEXTS, PLAYERS, FX, RULES, AUDIO, BALL, PADDLE, NET, COOP, COLORS: C } = CONFIG;
 const W = CONFIG.WORLD.w;
@@ -41,6 +41,8 @@ let remoteIn = null;          // último input da convidada (host)
 let votes = [false, false];   // revanche: [eu, a outra]
 let netPrev = 'PAUSED', lastSnap = 0, lastInput = 0, inSeq = 0, lastPingUi = 0;
 let hostCoop = null;  // desafio do Modo Conexão da sala que eu criei ({ kind, lvl }; null = competitivo)
+let gameSeq = 0;      // id da partida online (snapshot e veredito de outra partida não entram)
+const netStats = { verdicts: 0, stale: 0, timeouts: 0, waitMax: 0 }; // host (?debug=1: gameDebug.net())
 let coopStats = null; // { best } do desafio atual, guardado no celular (os corações ficam no progress.js)
 let cardPool = [], cardBag = []; // cartas ({ t: texto, w: quem escreveu }) e o saquinho de sorteio (sem repetir)
 let meeting = false;  // "Distância não separa": as duas andando até o meio da ponte (antes da tela final)
@@ -222,19 +224,18 @@ function onHitFx(g, e, live) {
     fx.text(e.x, e.y + up * 18, TEXTS.pow, C.fire2, 27, 0.8); // 27 = 1 pixel da fonte por pixel do jogo
     fx.shake(FX.shakeSmash);
     fx.flash(C.fire, 0.3);
-    if (live) hitStop = Math.max(hitStop, FX.smashStop);
   } else if (e.power === 'curve') {
     fx.burst(e.x, e.y, 18, [C.curve, C.curve2, '#fff'], { dir, spread: 2.6, speed: [40, 140], life: [0.3, 0.6] });
     fx.ring(e.x, e.y, C.curve, 22, 0.35);
     fx.shake(3);
-    if (live) hitStop = Math.max(hitStop, FX.hitStop * 2);
   } else {
     fx.burst(e.x, e.y, 5 + Math.round(k * 8), ['#fff', C.fire2, col], { dir, spread: 1.8, speed: [40, 110 + k * 80], life: [0.15, 0.35] });
     hitLook(e.x, e.y, k, dir);
     fx.ring(e.x, e.y, '#fff', 10 + k * 8, 0.2);
     fx.shake(FX.shakeHit * k * 2);
-    if (live) hitStop = Math.max(hitStop, FX.hitStop);
   }
+  // Pausa de impacto. Rebatida que veio da outra tela (online, e.v): a bola já parou o tempo certo (takeVerdict).
+  if (live && !e.v) hitStop = Math.max(hitStop, holdOf(e.power));
   // Barra de poder (no Modo Conexão não tem). A convidada recebe do host.
   const got = m.coop ? null : g.replica ? e.got : (e.got = onHit(g.pw, e.side));
   if (got) fx.burst(e.x, e.y, 14, ['#fff', C.fire2], { speed: [30, 90], life: [0.4, 0.8] });
@@ -242,6 +243,15 @@ function onHitFx(g, e, live) {
   sfx.hit(e.power, e.speed);
   if (got && isMine(g, e.side)) sfx.ready();
   if (!m.coop && e.rally % FX.rallyEvery === 0) { ui.toast(TEXTS.rally.replace('{n}', e.rally), 1.1, 'rally'); sfx.rally(); }
+}
+
+// Convidada: o host confirmou a rebatida dela (que já apareceu na hora). Daqui só o que ele sabe: poder e sequência.
+function onHitEcho(g, e, live) {
+  const p = g.m.paddles[e.side];
+  if (e.got) fx.burst(p.x, p.y, 14, ['#fff', C.fire2], { speed: [30, 90], life: [0.4, 0.8] });
+  if (!live) return;
+  if (e.got && isMine(g, e.side)) sfx.ready();
+  if (!g.m.coop && e.rally && e.rally % FX.rallyEvery === 0) { ui.toast(TEXTS.rally.replace('{n}', e.rally), 1.1, 'rally'); sfx.rally(); }
 }
 
 // ---------- Modo Conexão ----------
@@ -576,7 +586,7 @@ function handleEvents(g, live) {
       else if (hintPending) { ui.toast(who, RULES.serveDelay + 1.5, 'serve', TEXTS.dragHint); hintPending = false; }
       else ui.toast(who, RULES.serveDelay, 'serve');
     } else if (e.type === 'launch') { if (live) sfx.serve(); }
-    else if (e.type === 'hit') onHitFx(g, e, live);
+    else if (e.type === 'hit') { if (e.echo) onHitEcho(g, e, live); else onHitFx(g, e, live); }
     else if (e.type === 'bounce') {
       fx.ring(e.x, e.y, '#ffffff', 6, 0.22);
       fx.burst(e.x, e.y, 3, ['#dff5e8', '#9fd8bd'], { speed: [10, 30], life: [0.15, 0.3] });
@@ -602,7 +612,7 @@ function handleEvents(g, live) {
     else if (e.type === 'built') onBuilt(g, e, live);
     else if (e.type === 'power') powerFx(g, e.side, e.p, live); // só na convidada
   }
-  if (g.out) for (const e of m.events) g.out.push(packEvent(e, m, stepTs)); // host → convidada
+  if (g.out) for (const e of m.events) { const o = packEvent(e, stepTs); if (o) g.out.push(o); } // host → convidada
   m.events.length = 0;
 }
 
@@ -643,48 +653,63 @@ function updateSlowMo() {
 }
 
 // ---------- Online ----------
-// Host: começa (ou recomeça) a partida. A convidada joga do lado 1 e controla a raquete pelo input que manda.
+// Host: começa (ou recomeça) a partida. A convidada joga do lado 1: a raquete dela aqui é uma cópia (o dedo
+// dela chega pela rede) e as rebatidas dela são decididas no celular dela (vereditos, ver sync.js).
 function startOnline() {
   const who = ui.getWho(), keys = [who, who === 'a' ? 'b' : 'a']; // se escolheram a mesma, a convidada fica com a outra
-  net.send({ t: 'start', keys, coop: hostCoop && hostCoop.kind, lvl: hostCoop && hostCoop.lvl });
   const g = newGame('online', keys, BOT_LEVEL, BOT ? [0] : [], hostCoop && hostCoop.kind, hostCoop ? hostCoop.lvl : 1);
+  g.id = ++gameSeq + Math.floor(Math.random() * 1e6) * 100;
   g.remote = [false, true];
+  g.m.paddles[1].remote = true;
   g.out = [];
   remoteIn = null;
+  net.send({ t: 'start', keys, coop: hostCoop && hostCoop.kind, lvl: hostCoop && hostCoop.lvl, sv: g.m.server, id: g.id });
   beginMatch(g);
 }
 
-// Convidada: não simula; desenha a réplica e manda o dedo.
-function startGuest(keys, coop, lvl) {
-  const g = createReplica(keys, coop, lvl);
+// Convidada: a bola e a raquete dela rodam aqui; placar, regras e o resto vêm do host.
+function startGuest(keys, coop, lvl, sv, id) {
+  const g = createReplica(keys, coop, lvl, sv, id);
   if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
   if (coop) net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio (cartas e baús)
 }
 
+// Poder da convidada: o host ativa, mas aqui o botão some, o efeito aparece e a raquete já fica armada na hora
+// (a rebatida dela é decidida aqui).
 function guestPower() {
-  if (state !== 'PLAYING' || !game.pw.stored[0]) return;
+  const p = game.pw.stored[0];
+  if (state !== 'PLAYING' || !p) return;
   game.pending = performance.now();
   game.pw.stored[0] = null;
+  if (p !== 'freeze') game.m.paddles[0].armed = p;
+  powerFx(game, 0, p, true);
   net.send({ t: 'pw' });
 }
 
+const clock = { toLocal: net.toLocal };
+
 function guestFrame(now, dt) {
   const g = game, m = g.m, own = m.paddles[0];
-  const due = updateReplica(g, now);
+  const due = takeEvents(g, clock); // eventos do host: placar, fase, rebatidas dele, cartas…
+  applySnap(g, now, dt);
   if (state === 'PLAYING') {
     if (g.ais[0]) updateAI(g.ais[0], m, g.pw, dt, guestPower);
     else applyInput(own);
-    if (now - lastInput >= 1000 / NET.inputRate) {
-      lastInput = now;
-      net.send({ t: 'i', x: Math.round((W - own.target) * 10) / 10, sm: own.speedMul, tc: own.touch ? 1 : 0, sq: ++inSeq });
+    updateSlowMo();
+    const from = m.events.length;
+    stepReplica(g, dt, now, slow ? FX.slowMo : 1);
+    // Rebateu, deixou passar ou sacou: o veredito vai na hora (canal confiável).
+    for (let i = from; i < m.events.length; i++) {
+      const e = m.events[i];
+      if (e.side === 0 && e.st && !e.v && (e.type === 'hit' || e.type === 'pass' || e.type === 'launch')) net.send(verdictOf(g, e, net.toRemote));
     }
-  }
-  stepPaddle(own, dt); // previsão local: a raquete dela responde na hora
-  if (m.phase === 'serve' && m.server === 0) m.ball.x = own.x; // no saque, a bola acompanha a raquete dela
-  if (g.slow || g.slow !== slow) fx.zoom(g.slow ? FX.slowZoom : 1, m.ball.x, m.ball.y);
-  slow = g.slow;
-  m.events.push(...due);
+    if (now - lastInput >= 1000 / NET.inputRate - 4) { // onde a raquete dela está (o host desenha e usa se precisar decidir por ela)
+      lastInput = now;
+      net.sendFast({ t: 'i', x: Math.round((W - own.x) * 10) / 10, sm: own.speedMul, tc: own.touch ? 1 : 0, sq: ++inSeq });
+    }
+  } else if (slow) updateSlowMo();
+  m.events.unshift(...due);
   handleEvents(g, true);
   ui.updateHud(m, g.pw, hudFlags(g), coopStats);
 }
@@ -692,20 +717,40 @@ function guestFrame(now, dt) {
 function hostSend(now) {
   const g = game;
   if (!net.active() || net.isLost()) { g.out = []; return; }
-  if (g.out.length) { net.send({ t: 'e', ev: g.out }); g.out = []; }
-  if (now - lastSnap >= 1000 / NET.snapRate) {
+  // Quanto esperar o veredito da convidada antes de decidir aqui: o ping (ida e volta) e uma folga.
+  g.m.paddles[1].maxWait = Math.min(0.9, 0.25 + net.getPing() / 1000);
+  const b = g.m.ball;
+  if (b.wait === 1) netStats.waitMax = Math.max(netStats.waitMax, b.waitT);
+  if (g.out.length) {
+    for (const e of g.out) if (e.o) netStats.timeouts++;
+    net.send({ t: 'e', ev: g.out });
+    g.out = [];
+  }
+  if (now - lastSnap >= 1000 / NET.snapRate - 4) {
     lastSnap = now;
     const ts = state === 'PLAYING' ? now - (acc / (slow ? FX.slowMo : 1)) * 1000 : now;
-    net.send(snapshot(g, ts, slow));
+    net.sendFast(snapshot(g, ts));
   }
+}
+
+// Host: veredito da convidada (rebateu, passou ou sacou). Vale se for do voo atual da bola daqui.
+function takeVerdictMsg(g, v) {
+  const m = g.m, b = m.ball, p = m.paddles[1];
+  const ok = v.id === g.id && Array.isArray(v.s) && (v.k === 'serve' ? m.phase === 'serve' && m.server === 1 && v.a === b.n
+    : m.phase === 'rally' && v.a === b.n && p.closed !== b.n);
+  if (!ok) { netStats.stale++; return; }
+  p.verdict = { k: v.k, s: v.s, n: v.n, pw: v.pw || null, hs: v.hs || 0, at: Math.min(performance.now(), v.ts) };
+  if (v.k !== 'serve' && !(b.vy < 0)) b.wait = 1; // a bola daqui nem ia pra ela: vale a de lá
+  netStats.verdicts++;
 }
 
 function onNetMessage(msg) {
   const host = isHost(), replica = game && game.replica;
   switch (msg.t) {
-    case 'start': if (!host) startGuest(msg.keys, msg.coop || null, msg.lvl || 1); break;
-    case 's': if (replica) pushSnap(game, msg, performance.now()); break;
+    case 'start': if (!host) startGuest(msg.keys, msg.coop || null, msg.lvl || 1, msg.sv || 0, msg.id || 0); break;
+    case 's': if (replica) pushSnap(game, msg, clock); break;
     case 'e': if (replica) pushEvents(game, msg.ev); break;
+    case 'v': if (host && game && game.out) takeVerdictMsg(game, msg); break;
     case 'i': if (host && (!remoteIn || msg.sq > remoteIn.sq)) remoteIn = msg; break;
     case 'pw': if (host && game && state === 'PLAYING') doPower(game, 1, true); break;
     case 'pause': if (msg.on) pause(true); else resume(true); break;
@@ -764,16 +809,22 @@ function frame(now) {
   if (game && game.replica) {
     if (state === 'PLAYING' || state === 'GAME_OVER') guestFrame(now, dt);
   } else if (state === 'PLAYING') {
-    let sim = dt;
-    if (hitStop > 0) { const h = Math.min(hitStop, sim); hitStop -= h; sim -= h; if (game) moveHumans(game, h); }
     const rate = slow ? FX.slowMo : 1;
-    acc += sim * rate;
-    while (acc >= PHYS.step && state === 'PLAYING' && hitStop <= 0) {
+    acc += dt * rate;
+    // Pausa de impacto: conta a partir do passo da rebatida (o resto do quadro já é pausa), não do próximo quadro.
+    // Online, a outra tela para exatamente esse tanto.
+    while (acc >= PHYS.step && state === 'PLAYING') {
+      if (hitStop > 0) {
+        const h = Math.min(hitStop, acc / rate);
+        hitStop -= h; acc -= h * rate;
+        if (game) moveHumans(game, h);
+        continue;
+      }
       stepTs = now - ((acc - PHYS.step) / rate) * 1000;
+      simClock.t = stepTs;
       stepGame(game, PHYS.step, true);
       acc -= PHYS.step;
     }
-    if (hitStop > 0) acc = 0;
     if (game) { updateSlowMo(); ui.updateHud(game.m, game.pw, hudFlags(game), coopStats); }
   } else if (state === 'MENU' || state === 'BOOT') {
     if (!demo || (demo.restartAt && now > demo.restartAt)) demo = newDemo();
@@ -783,7 +834,7 @@ function frame(now) {
   } else acc = 0;
   if (state === 'GAME_OVER' && Math.random() < dt * 3) fx.floatHeart(C.hearts);
   if (game && game.out) hostSend(now);
-  if (onlineGame() && now - lastPingUi > 500) { lastPingUi = now; ui.setPing(net.getPing()); }
+  if (onlineGame() && now - lastPingUi > 500) { lastPingUi = now; ui.setPing(net.getPing(), net.isRelay()); }
   const shown = state === 'MENU' || state === 'BOOT' ? demo : game;
   const ready = shown && !(shown.replica && shown.off == null); // convidada: espera o 1º snapshot
   draw(ready ? shown.m : null, dt, state === 'GAME_OVER' && !meeting); // no encontro da ponte, sem escurecer
@@ -827,6 +878,11 @@ if (CONFIG.DEBUG) {
     hearts: (n) => progress.addHearts(n),
     music: audio.debugMusic,
     chest: (quick) => { if (game && game.m.coop && !game.replica) { game.m.coop.chests = 0; spawnChest(game.m, game.m.coop, !!quick); } },
+    // Online: vereditos aceitos, velhos, decididos aqui por falta de veredito (timeouts) e a maior espera (s).
+    // Na convidada: rebatidas do host recebidas, correções do host (overrides), destravadas e ressincronizadas.
+    state: () => ({ state, phase: game && game.m.phase, score: game && game.m.score, server: game && game.m.server,
+      queue: game && game.queue && game.queue.length, ball: game && [Math.round(game.m.ball.x), Math.round(game.m.ball.y), game.m.ball.wait, game.m.ball.n] }),
+    net: () => (game && game.replica ? { ...game.stats, n: game.m.ball.n, phase: game.m.phase } : { ...netStats, n: game && game.m.ball.n }),
   };
 }
 ui.initUI({
