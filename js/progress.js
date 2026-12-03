@@ -144,3 +144,15 @@ export function retro(best) {
 
 // Só pros testes (?debug=1).
 export const debugState = () => JSON.parse(JSON.stringify(P));
+
+// Modo DEV (?dev=SENHA, progresso à parte): tudo liberado, sem avisos. As metas do "Não deixa cair!" ficam como
+// estão (pra dar pra testar), e os níveis da Sintonia e a fase secreta abrem pelo recorde do desafio.
+export function unlockAll() {
+  P.hearts = Math.max(P.hearts, 999);
+  for (const it of ITEMS) if (!it.def && !P.got.includes(it.id)) P.got.push(it.id);
+  for (const a of ACHIEVEMENTS) if (!P.ach[a.id]) P.ach[a.id] = Date.now();
+  P.seen = { ach: achCount(), items: ownedCount() };
+  save();
+  try { localStorage.setItem('pingpow.coop.best.sintonia', String(COOP.sintonia.levels.length + 1)); } catch { /* sem storage */ }
+}
+if (CONFIG.DEV_ALL) unlockAll();

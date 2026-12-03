@@ -1,11 +1,30 @@
 // Todos os valores ajustáveis do jogo ficam aqui.
-const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
+const Q = new URLSearchParams(location.search);
+const DEBUG = Q.get('debug') === '1';
+
+// Modo DEV, pra testar tudo (também no celular): ?dev=SENHA libera tudo (corações, recompensas, álbum, níveis e
+// fase secreta) num progresso à parte: o de verdade do aparelho fica intacto. ?dev=SENHA&zero=1 apaga o progresso
+// DEV e começa do zero (pra ver as coisas liberando). Combina com &debug=1. O repo é público: a senha só evita
+// que alguém caia nele sem querer.
+const DEV_PASS = 'pingdev';
+const DEV = Q.get('dev') === DEV_PASS;
+if (DEV) {
+  try {
+    const S = Storage.prototype, pre = 'dev:', ls = window.localStorage;
+    if (Q.get('zero') === '1') for (let i = ls.length - 1; i >= 0; i--) { const k = ls.key(i); if (k && k.startsWith(pre)) ls.removeItem(k); }
+    for (const f of ['getItem', 'setItem', 'removeItem']) {
+      const o = S[f];
+      S[f] = function (k, ...a) { return o.call(this, this === ls ? pre + k : k, ...a); };
+    }
+  } catch { /* sem storage */ }
+}
 
 export const CONFIG = {
-  VERSION: '0.9.3',
+  VERSION: '0.9.4',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
+  DEV, DEV_ALL: DEV && Q.get('zero') !== '1', // modo DEV (ver acima) · DEV_ALL: libera tudo ao abrir
   OFFLINE: true, // service worker (cache offline + atualização). Emergência: false + tools/sw-kill.js no lugar do sw.js
   FONT: 'Jersey 15', // textos no canvas ("POW!"); no CSS, ver @font-face. Grade de 27 px por em.
   // color: raquete, placar e HUD. O resto é a aparência das personagens provisórias (desenho por código),

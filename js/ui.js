@@ -175,7 +175,7 @@ export function initUI(h) {
     else rich(el, TEXTS[k]);
   });
   document.title = CONFIG.TITLE;
-  $('version').textContent = CONFIG.VERSION_LABEL;
+  $('version').textContent = CONFIG.VERSION_LABEL + (CONFIG.DEV ? ' · DEV' : '');
 
   const chips = document.querySelectorAll('[data-who]');
   const mark = () => chips.forEach((c) => c.classList.toggle('on', c.dataset.who === getWho()));
