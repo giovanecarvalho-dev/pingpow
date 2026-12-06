@@ -122,11 +122,51 @@ async function checkRelay(c) {
   }
 }
 
+
+// ---------- Diagnóstico na tela (mostra cada passo da conexão; some quando conecta) ----------
+let diagEl = null;
+export function diag(m) {
+  try {
+    console.log('[NET]', m);
+    if (!diagEl) {
+      diagEl = document.createElement('div');
+      diagEl.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;z-index:99999;background:rgba(0,0,0,.85);color:#0f0;font:11px monospace;padding:4px;white-space:pre-wrap;pointer-events:auto';
+      diagEl.onclick = () => { diagEl.style.display = 'none'; };
+      document.body.appendChild(diagEl);
+    }
+    diagEl.style.display = 'block';
+    const t = (performance.now() / 1000).toFixed(1);
+    diagEl.textContent += `[${t}s] ${m}
+`;
+    diagEl.scrollTop = 1e9;
+  } catch { /* ignora */ }
+}
+function diagHide() { if (diagEl) setTimeout(() => { if (diagEl) diagEl.style.display = 'none'; }, 3000); }
+function watchIce(c, who) {
+  const iv = setInterval(() => {
+    const pc = c.peerConnection;
+    if (!pc) return;
+    clearInterval(iv);
+    const kinds = new Set();
+    pc.addEventListener('icecandidate', (e) => {
+      if (e.candidate) { const k = (e.candidate.candidate.match(/typ (\w+)/) || [])[1]; if (k && !kinds.has(k)) { kinds.add(k); diag(`${who}: candidato local ${k}`); } }
+      else diag(`${who}: coleta ICE terminou. Tipos: ${[...kinds].join(',') || 'NENHUM'}${kinds.has('relay') ? '' : ' (SEM TURN/relay -> 4G/NAT pode falhar)'}`);
+    });
+    pc.addEventListener('iceconnectionstatechange', () => {
+      diag(`${who}: ICE = ${pc.iceConnectionState}`);
+      if (pc.iceConnectionState === 'failed') diag('BUG: ICE FALHOU - sem caminho entre os aparelhos. Precisa de servidor TURN (NET.iceServers no config.js).');
+    });
+    pc.addEventListener('connectionstatechange', () => diag(`${who}: conexão = ${pc.connectionState}`));
+  }, 50);
+  setTimeout(() => clearInterval(iv), 10000);
+}
+
 // ---------- Host ----------
 export async function host(handlers) {
   leave();
   h = handlers; role = 'host';
   // O prazo conta desde o toque: cobre o carregamento do PeerJS e a resposta do servidor (o código).
+  diag('host: criando sala...');
   joinTimer = setTimeout(() => fail('server'), NET.joinTimeout * 1000);
   try { await loadLib(); } catch { return fail('server'); }
   if (role === 'host' && h === handlers) openHost();
@@ -135,10 +175,11 @@ export async function host(handlers) {
 function openHost() {
   code = newCode();
   const p = peer = new window.Peer(NET.prefix + code, peerOpts());
-  p.on('open', () => { if (p === peer) { clearTimeout(joinTimer); h.code?.(code); } });
-  p.on('connection', (c) => { if (p === peer) accept(c); });
+  p.on('open', () => { diag('host: servidor OK, sala ' + code); if (p === peer) { clearTimeout(joinTimer); h.code?.(code); } });
+  p.on('connection', (c) => { diag('host: convidada chamando...'); watchIce(c, 'host'); c.on('open', () => diag('host: canal aberto')); if (p === peer) accept(c); });
   p.on('disconnected', () => { if (p === peer) keepSignal(); });
   p.on('error', (e) => {
+    diag('host ERRO: ' + e.type + ' ' + (e.message || ''));
     if (p !== peer) return;
     if (e.type === 'unavailable-id') { p.destroy(); openHost(); } // código em uso: sorteia outro
     else if (!conn) fail(errKind(e)); // durante a partida quem decide é o ping
@@ -154,7 +195,7 @@ function accept(c) {
   c.on('data', (msg) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'hello') {
-      if (msg.v !== CONFIG.VERSION) { refuse(c, 'version'); h.warn?.('version'); return; }
+      if (msg.v !== CONFIG.VERSION) { diag('BUG: versões diferentes: ' + msg.v + ' vs ' + CONFIG.VERSION); refuse(c, 'version'); h.warn?.('version'); return; }
       if (conn && msg.sid !== sid) { refuse(c, 'busy'); return; } // sala cheia (ou outra pessoa)
       const again = !!conn;
       if (conn && conn !== c) try { conn.close(); } catch { /* já fechou */ }
@@ -183,8 +224,9 @@ export async function join(roomCode, handlers) {
   try { await loadLib(); } catch { return fail('server'); }
   if (role !== 'guest' || h !== handlers) return;
   const p = peer = new window.Peer(peerOpts());
-  p.on('open', () => { if (p === peer && (!started || lost)) dial(); });
+  p.on('open', (id) => { diag('convidada: servidor OK (' + id + ')'); if (p === peer && (!started || lost)) dial(); });
   p.on('error', (e) => {
+    diag('convidada ERRO: ' + e.type + ' ' + (e.message || ''));
     if (p !== peer) return;
     if (e.type === 'peer-unavailable') { if (!started) fail('noRoom'); } // reconectando: segue tentando
     else if (!started) fail(errKind(e));
@@ -194,10 +236,11 @@ export async function join(roomCode, handlers) {
 function dial() {
   if (pending && pending !== conn) try { pending.close(); } catch { /* ignora */ }
   const c = pending = peer.connect(NET.prefix + code, { reliable: true, serialization: 'json' });
-  c.on('open', () => c.send({ t: 'hello', v: CONFIG.VERSION, sid }));
+  diag('convidada: chamando sala ' + code + '...'); watchIce(c, 'convidada');
+  c.on('open', () => { diag('convidada: canal aberto, mandando hello'); c.send({ t: 'hello', v: CONFIG.VERSION, sid }); });
   c.on('data', (msg) => {
     if (!msg || typeof msg !== 'object') return;
-    if (msg.t === 'bad') { fail(msg.why); return; }
+    if (msg.t === 'bad') { diag('BUG: host recusou: ' + msg.why); fail(msg.why); return; }
     if (msg.t === 'welcome') {
       if (conn && conn !== c) try { conn.close(); } catch { /* ignora */ }
       conn = c; pending = null;
@@ -237,6 +280,7 @@ function touch() {
 }
 
 function startTimer() {
+  diag('CONECTADO!'); diagHide();
   clearInterval(timer);
   lastRecv = lastPing = startedAt = performance.now();
   timer = setInterval(tick, 200);
@@ -281,6 +325,7 @@ function errKind(e) {
 }
 
 function fail(why) {
+  diag('FALHOU: ' + why + (why === 'fail' ? ' (tempo esgotado - provavelmente ICE/NAT, veja acima)' : ''));
   const cb = h.fail;
   leave();
   cb?.(why);
