@@ -330,7 +330,8 @@ input.code:focus { border-color: var(--accent); }
 .page.locked .ic { opacity: .7; font-size: 22px; }
 .page.locked b { color: #ffd6e8; }
 .page.locked p { opacity: .6; }
-#over-gain { color: var(--rose); min-height: 1.2em; }
+#over-gain { color: var(--rose); min-height: 1.2em; font-size: 30px; margin-top: 6px; }
+#over-score { font-size: 48px; color: #fff; letter-spacing: 2px; margin-top: 8px; text-shadow: 3px 3px 0 #000; }
 #unlock {
   position: absolute; z-index: 40; left: 50%; top: calc(var(--sat) + 74px); transform: translateX(-50%); pointer-events: none;
   padding: 8px 16px 9px; border-radius: 14px; text-align: center; white-space: nowrap;

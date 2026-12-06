@@ -20,7 +20,7 @@ if (DEV) {
 }
 
 export const CONFIG = {
-  VERSION: '0.9.7',
+  VERSION: '0.9.8',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
