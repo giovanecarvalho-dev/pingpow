@@ -20,7 +20,7 @@ if (DEV) {
 }
 
 export const CONFIG = {
-  VERSION: '0.9.6',
+  VERSION: '0.9.7',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -41,7 +41,7 @@ export const CONFIG = {
   WIN_MESSAGE: '{nome} venceu! 💖',
   REUNION_MESSAGE: 'Nenhuma distância separa a gente. 💖', // frase do reencontro ("Distância não separa"): a cliente pode trocar
   RULES: {
-    pointsToWin: DEBUG ? 3 : 11, winBy: 2, serveEvery: 2,
+    pointsToWin: DEBUG ? 3 : 7, winBy: 2, maxPoints: DEBUG ? 4 : 8, serveEvery: 2, // 7 vence; 6x6 → 2 de vantagem, mas 8 fecha (máx. 8x7)
     serveDelay: 1, serveMaxDeg: 20, pointPause: 0.8,
     finalPause: 1.8, // pausa depois do ponto que fecha a partida (comemoração)
   },

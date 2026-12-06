@@ -53,7 +53,7 @@ export function rallySteps(m, dt, step) {
 }
 
 export function isWin(a, b) {
-  return a >= RULES.pointsToWin && a - b >= RULES.winBy;
+  return a >= RULES.pointsToWin && (a - b >= RULES.winBy || a >= RULES.maxPoints);
 }
 
 // Lado que fecha a partida se marcar o próximo ponto (-1 = ninguém).
