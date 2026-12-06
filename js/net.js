@@ -123,25 +123,10 @@ async function checkRelay(c) {
 }
 
 
-// ---------- Diagnóstico na tela (mostra cada passo da conexão; some quando conecta) ----------
-let diagEl = null;
-export function diag(m) {
-  try {
-    console.log('[NET]', m);
-    if (!diagEl) {
-      diagEl = document.createElement('div');
-      diagEl.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;z-index:99999;background:rgba(0,0,0,.85);color:#0f0;font:11px monospace;padding:4px;white-space:pre-wrap;pointer-events:auto';
-      diagEl.onclick = () => { diagEl.style.display = 'none'; };
-      document.body.appendChild(diagEl);
-    }
-    diagEl.style.display = 'block';
-    const t = (performance.now() / 1000).toFixed(1);
-    diagEl.textContent += `[${t}s] ${m}
-`;
-    diagEl.scrollTop = 1e9;
-  } catch { /* ignora */ }
-}
-function diagHide() { if (diagEl) setTimeout(() => { if (diagEl) diagEl.style.display = 'none'; }, 3000); }
+// ---------- Diagnóstico da conexão ----------
+// Só no console (F12): não aparece na tela.
+function diag(m) { if (CONFIG.DEBUG) console.log('[NET]', m); }
+function diagHide() {}
 function watchIce(c, who) {
   const iv = setInterval(() => {
     const pc = c.peerConnection;
