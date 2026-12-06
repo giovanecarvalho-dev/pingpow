@@ -245,7 +245,11 @@ export const CONFIG = {
     reconnectSecs: 10, retryEvery: 2,   // s tentando reconectar antes de voltar ao menu · s entre tentativas
     joinTimeout: 20,                    // s pra criar/entrar numa sala (o servidor leva até ~10 s pra dizer que a sala não existe)
     // null = padrão do PeerJS (STUN do Google + TURN gratuito do PeerJS). Se o 4G falhar, pôr outro TURN aqui.
-    iceServers: null,
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'],
+        username: '000000002111963543', credential: 'Ofz5/9Puk+UNJQ+qeVfCRB98fRE=' },
+    ],
   },
   // Sprites (Fase 3): Y dos pés em relação à raquete. De costas = P1 (embaixo), de frente = P2 (em cima).
   SPRITES: { footY: { back: 30, front: -12 } },
