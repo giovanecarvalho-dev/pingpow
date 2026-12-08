@@ -142,6 +142,18 @@ export function retro(best) {
   if (metas) { setMeta('rally', metas); for (let i = 1; i <= metas; i++) achieve('rally_' + i, true); }
 }
 
+// Resetar progresso (botão no fim do álbum): apaga tudo o que o jogo guarda neste celular (progresso, recordes, cartas
+// escritas, quem é você, volume, dicas), como se tivesse acabado de ser instalado. Quem chama recarrega a página.
+// No modo DEV, só o progresso DEV (o de verdade fica intacto: o setItem/removeItem de lá já põe o "dev:").
+export function wipe() {
+  P = blank(); // se algo salvar antes de recarregar, salva vazio
+  try {
+    const ls = localStorage, dev = CONFIG.DEV ? 'dev:' : '', keys = [];
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(dev + 'pingpow.')) keys.push(k.slice(dev.length)); }
+    for (const k of keys) ls.removeItem(k);
+  } catch { /* sem storage */ }
+}
+
 // Só pros testes (?debug=1).
 export const debugState = () => JSON.parse(JSON.stringify(P));
 

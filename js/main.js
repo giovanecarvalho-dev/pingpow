@@ -904,6 +904,7 @@ ui.initUI({
   soundPanel: (open) => audio.duck(!open && state === 'PAUSED'), // sem abafar a música enquanto ajusta
   click: sfx.click,
   look: () => refreshBackground(), // mesa nova escolhida nas recompensas (o fundo do menu já mostra)
+  wipe: () => { progress.wipe(); location.reload(); }, // resetar progresso: recarrega como se fosse a primeira vez
 });
 ui.setMuteIcon(audio.isMuted());
 progress.retro(Object.fromEntries(['sintonia', 'bridge', 'letters', 'rally'].map((k) => [k, ui.loadCoopStats(k).best])));

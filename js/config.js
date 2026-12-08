@@ -20,7 +20,7 @@ if (DEV) {
 }
 
 export const CONFIG = {
-  VERSION: '0.9.8',
+  VERSION: '0.9.9',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -244,7 +244,8 @@ export const CONFIG = {
     pingEvery: 1, timeout: 3,           // s entre pings · s sem nenhuma mensagem = conexão caiu
     reconnectSecs: 10, retryEvery: 2,   // s tentando reconectar antes de voltar ao menu · s entre tentativas
     joinTimeout: 20,                    // s pra criar/entrar numa sala (o servidor leva até ~10 s pra dizer que a sala não existe)
-    // null = padrão do PeerJS (STUN do Google + TURN gratuito do PeerJS). Se o 4G falhar, pôr outro TURN aqui.
+    // STUN/TURN. O TURN entra quando o 4G não deixa os celulares se ligarem direto: a partida passa por ele, e o
+    // lag é a ida e volta até lá. O da ExpressTURN fica na Europa (~260 ms daqui até ele).
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'],
@@ -317,6 +318,9 @@ export const CONFIG = {
     heartsTotal: '❤️ {h} corações', rewardsNext: 'Próxima: {icon} {nome} com {n} ❤️ (faltam {f})', rewardsAll: 'Vocês liberaram tudo! 👑',
     itemLocked: '🔒 {n} ❤️', itemChest: '🎁 só no baú', itemUse: 'usar', itemOn: '✓ em uso',
     albumTitle: 'Nosso álbum 📖', albumCount: '{k} de {t} páginas', albumChests: '🎁 Baús abertos: {n}',
+    // Resetar progresso (no fim do álbum)
+    resetBtn: 'Resetar progresso', resetTitle: 'Resetar progresso? 💔', resetYes: 'Resetar tudo',
+    resetSub: 'Apaga tudo deste celular: corações, recompensas, álbum, metas, níveis, recordes, as cartas que vocês escreveram e as configurações. O jogo fica como se tivesse acabado de ser instalado. Não dá pra desfazer.',
     duoScore: 'Placar de vocês: {a} {x} × {y} {b}',
     achNew: '📖 Nova página no álbum!', achSub: '{icon} {nome} · +{h} ❤️', itemNew: '🎁 Nova recompensa!', itemSub: '{icon} {nome}',
     gain: '+{h} ❤️',

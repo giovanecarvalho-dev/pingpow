@@ -12,6 +12,7 @@ const screens = {
   boot: $('screen-boot'), menu: $('screen-menu'), pause: $('screen-pause'), over: $('screen-over'), sound: $('screen-sound'),
   online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
   card: $('screen-card'), cards: $('screen-cards'), album: $('screen-album'), rewards: $('screen-rewards'),
+  reset: $('screen-reset'),
 };
 const POWER_ICON = { smash: 'fire', curve: 'curve', freeze: 'ice' }; // pixel art (js/icons.js)
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
@@ -231,6 +232,17 @@ export function initUI(h) {
   initCards();
   $('btn-album').onclick = () => { renderAlbum(); progress.markSeen('ach'); refreshBadges(); show('album'); screens.album.scrollTop = 0; };
   $('btn-album-back').onclick = () => show('menu');
+  // Resetar progresso: pede confirmação. O "Resetar tudo" só arma depois de um instante (um toque a mais não apaga).
+  let armTimer = 0;
+  $('btn-reset').onclick = () => {
+    const yes = $('btn-reset-yes');
+    yes.disabled = true;
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => { yes.disabled = false; }, 800);
+    show('reset');
+  };
+  $('btn-reset-no').onclick = () => show('album');
+  $('btn-reset-yes').onclick = h.wipe;
   $('btn-rewards').onclick = () => { renderRewards(h); progress.markSeen('items'); refreshBadges(); show('rewards'); screens.rewards.scrollTop = 0; };
   $('btn-rewards-back').onclick = () => show('menu');
   refreshBadges();

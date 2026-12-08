@@ -327,6 +327,9 @@ input.code:focus { border-color: var(--accent); }
 .page p { margin: 0; font-size: 15px; line-height: 1.1; opacity: .75; }
 .page small { font-size: 14px; opacity: .6; }
 .page.locked { background: rgba(255, 246, 250, .08); color: #e8d0f0; border: 3px dashed rgba(255, 158, 196, .45); box-shadow: none; }
+/* Resetar progresso: discreto no fim do álbum; na confirmação, o botão de resetar em vermelho. */
+#btn-reset { margin-top: 18px; font-size: 18px; padding: 6px 14px; background: transparent; color: #ffb3d9; border-color: rgba(255, 179, 217, .45); box-shadow: none; opacity: .8; }
+#btn-reset-yes { background: linear-gradient(#ff6b6b, #c62828); }
 .page.locked .ic { opacity: .7; font-size: 22px; }
 .page.locked b { color: #ffd6e8; }
 .page.locked p { opacity: .6; }

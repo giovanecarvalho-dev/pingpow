@@ -16,7 +16,7 @@ let timer = 0, joinTimer = 0, lib = null, startedAt = 0;
 // Relógio da outra: clk = hora dela − a minha (performance.now). Estilo NTP: de cada ping, fica a amostra
 // que voltou mais rápido (a de menor atraso dá a estimativa mais justa).
 let clk = 0, clkOk = false, samples = [];
-let relay = false; // a conexão passa por um servidor TURN (sem caminho direto entre os celulares)
+let relay = false, via = ''; // a conexão passa por um servidor TURN (sem caminho direto entre os celulares) · qual (o daqui)
 
 export const getRole = () => role;
 export const getPing = () => ping;
@@ -33,7 +33,7 @@ export const clockOk = () => clkOk;
 const P = new URLSearchParams(location.search);
 const LAG = CONFIG.DEBUG ? +P.get('lag') || 0 : 0, JIT = CONFIG.DEBUG ? +P.get('jit') || 0 : 0, LOSS = CONFIG.DEBUG ? +P.get('loss') || 0 : 0;
 if (CONFIG.DEBUG) window.netDebug = { drop: () => conn && conn.close(),
-  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, fast: !!(fast && fast.readyState === 'open'), open: !!(conn && conn.open) }) };
+  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, via, fast: !!(fast && fast.readyState === 'open'), open: !!(conn && conn.open) }) };
 
 function loadLib() {
   if (window.Peer) return Promise.resolve();
@@ -47,7 +47,10 @@ function loadLib() {
   return lib;
 }
 
-const peerOpts = () => (NET.iceServers ? { config: { iceServers: NET.iceServers } } : {});
+// Servidores ICE (STUN/TURN) do config. ?debug=1&relay=1: só pelo TURN (testa se ele está funcionando; o ping
+// mostra "servidor" e netDebug.state().via diz qual TURN a partida usou).
+const RELAY_ONLY = CONFIG.DEBUG && P.get('relay') === '1';
+const peerOpts = () => (NET.iceServers ? { config: { iceServers: NET.iceServers, ...(RELAY_ONLY ? { iceTransportPolicy: 'relay' } : {}) } } : {});
 
 function newCode() {
   let c = '';
@@ -115,6 +118,8 @@ async function checkRelay(c) {
       if (pair) {
         const a = st.get(pair.localCandidateId), b = st.get(pair.remoteCandidateId);
         relay = !!((a && a.candidateType === 'relay') || (b && b.candidateType === 'relay'));
+        via = a && a.candidateType === 'relay' ? (a.url || a.address || '?') : '';
+        diag(relay ? 'passando pelo TURN' + (via ? ' ' + via : ' (o da outra)') : 'conexão direta');
         return;
       }
     } catch { return; }
@@ -328,5 +333,5 @@ export function leave(bye = false) {
   closeFast();
   peer = conn = pending = null;
   role = null; started = false; lost = false; ping = 0; h = {};
-  clk = 0; clkOk = false; samples = []; relay = false;
+  clk = 0; clkOk = false; samples = []; relay = false; via = '';
 }

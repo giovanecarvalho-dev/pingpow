@@ -159,7 +159,7 @@ try:
         except Exception as e:  # passo quebrou (ex.: seletor sumiu)
             print('FALHOU no passo', json.dumps(st)[:80], '->', repr(e)); failed = True
     for l in logs: print(l)
-    print('logs:', len(logs))
+    print('logs:', len([l for l in logs if not l.startswith('log: [NET]')]))  # o diagnóstico da conexão (net.js, ?debug=1) é esperado
 finally:
     chrome.kill()
 sys.exit(1 if failed else 0)

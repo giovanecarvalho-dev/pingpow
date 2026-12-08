@@ -167,6 +167,36 @@ def t_album(base):
     record('Álbum: página nova, aviso, pontinho de novo e o que já tinham feito', t0, ok, text)
 
 
+# Resetar progresso (fim do álbum): confirmação que não dispara com toque rápido, cancelar, e apagar tudo
+# (progresso, recordes, cartas, quem é você, som e dica) e voltar pro "Toque para jogar", como na primeira vez.
+KEYS = 'Object.keys(localStorage).filter(k => k.startsWith("pingpow.")).sort().join()'
+def t_reset(base):
+    t0 = time.time()
+    ok, text = browser('reset', base + '/?debug=1', BOOT + [
+        ['eval', 'gameDebug.hearts(100), localStorage.setItem("pingpow.coop.best.sintonia", "6"), localStorage.setItem("pingpow.coop.best.rally", "23"), '
+                 'localStorage.setItem("pingpow.cards", JSON.stringify([{ t: "Carta", w: "a" }])), localStorage.setItem("pingpow.vol.music", "0.3"), '
+                 'localStorage.setItem("pingpow.muted", "1"), localStorage.setItem("pingpow.hint", "1"), localStorage.setItem("pingpow.who", "b"), '
+                 'localStorage.setItem("outro.site", "x")'],
+        ['wait', 0.3],
+        ['tapsel', '#btn-album'], ['wait', 0.5], ['tapsel', '#btn-reset'], ['wait', 0.2],
+        ['expect', vis('screen-reset') + ' && ' + NO_EMOJI, 'pede confirmação (sem emoji)'],
+        ['tapsel', '#btn-reset-yes'], ['wait', 0.3],
+        ['expect', vis('screen-reset') + ' && ' + PROG + '.hearts === 105', 'toque logo em seguida não apaga'],
+        ['tapsel', '#btn-reset-no'], ['wait', 0.4],
+        ['expect', vis('screen-album') + ' && ' + PROG + '.hearts === 105', 'cancelar volta pro álbum sem apagar'],
+        ['tapsel', '#btn-reset'], ['wait', 1.2], ['tapsel', '#btn-reset-yes'], ['wait', 2],
+        ['until', 'window.gameDebug && ' + vis('screen-boot') + ' && document.getElementById("version").textContent.length > 0', 15],
+        ['expect', KEYS + ' === "pingpow.progress"', 'só sobra o progresso novo (criado ao abrir, como na primeira vez)'],
+        ['expect', PROG + '.hearts === 0 && Object.keys(' + PROG + '.ach).length === 0 && ' + PROG + '.got.length === 0', 'progresso zerado'],
+        ['expect', 'localStorage.getItem("outro.site") === "x"', 'não mexe no que não é do jogo']] + BOOT + [
+        ['expect', 'document.querySelector("[data-who=a]").classList.contains("on")', 'quem é você: volta pro padrão'],
+        ['expect', '!document.getElementById("btn-album").classList.contains("new")', 'sem pontinho de novo'],
+        ['tapsel', '#btn-coop'], ['wait', 0.4],
+        ['expect', RALLY_INFO + '.includes("Meta 1 de 5") && ' + BRIDGE + '.disabled', 'metas e fase secreta do começo'],
+        ['expect', 'document.getElementById("btn-cards").textContent.includes("(0)")', 'cartas apagadas']])
+    record('Resetar progresso: confirmação, cancelar e apagar tudo (como na primeira vez)', t0, ok, text)
+
+
 # Recompensas: corações liberam, escolhe mesa, bolinha, efeito e trilha, e a partida usa (sem erro no console).
 def item(i): return f'document.querySelector("[data-item={i}]")'
 def t_rewards(base):
@@ -575,7 +605,7 @@ def main():
     static_checks()
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
-    local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge, t_album, t_rewards, t_chest]
+    local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge, t_album, t_reset, t_rewards, t_chest]
     duo = [t_online, t_lag, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
     if internet(): local.append(t_badcode)
     else: duo = []; print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
