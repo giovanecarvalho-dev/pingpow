@@ -89,11 +89,12 @@ export function warm() {
   return iceLoad;
 }
 
-// Cloudflare (credenciais com folga até vencer) + o STUN fixo; senão, os fixos (com o TURN da Europa).
+// Cloudflare (credenciais com folga até vencer) na frente, com os fixos atrás de reserva: o TURN listado primeiro
+// tem prioridade, e o da Europa só entra se o da Cloudflare falhar (fora do ar ou chave apagada no painel).
 function iceServers() {
   const cf = !!ice && Date.now() - iceAt < 20 * 3600e3;
   iceSrc = cf ? 'cloudflare' : 'fixo';
-  return cf ? [...ice, ...NET.iceServers.filter((s) => !s.username)] : NET.iceServers;
+  return cf ? [...ice, ...NET.iceServers] : NET.iceServers;
 }
 function peerOpts() {
   const list = iceServers();

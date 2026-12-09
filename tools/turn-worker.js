@@ -17,6 +17,8 @@
 //  5. Abra o endereço do Worker (https://pingpow-turn.<sua-conta>.workers.dev) no navegador: tem que aparecer
 //     {"iceServers":[...]}. Se aparecer um erro, ele diz o que falta.
 //  6. Cole esse endereço em NET.turnUrl (js/config.js) e publique uma versão nova (python3 tools/release.py ...).
+//  7. Alerta de gasto (a Cloudflare não tem teto pro TURN): Billing → Billable Usage → Create budget alert, US$ 1.
+//     Se um dia chegar o email, apague a chave do TURN (passo 1): o jogo volta sozinho pro TURN de reserva (Europa).
 //  Pra conferir: ?debug=1&relay=1 nos dois aparelhos força a partida a passar pelo TURN; o ping aparece com
 //  "servidor" embaixo, e netDebug.state() mostra ice: 'cloudflare' e via: turn:turn.cloudflare.com…
 //

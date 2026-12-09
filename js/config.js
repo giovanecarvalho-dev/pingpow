@@ -248,7 +248,8 @@ export const CONFIG = {
     // de esperar (o próximo já traz o estado novo) · ms entre as duas cópias rápidas de cada mensagem do confiável.
     fastBacklog: 1500, copyGap: 30,
     // TURN da Cloudflare: endereço do Worker (tools/turn-worker.js, o passo a passo está lá). Atende do lugar mais
-    // perto de cada celular (no Brasil, ~65 ms) e leva a partida pela rede dela. Vazio = só os fixos abaixo.
+    // perto de cada celular (no Brasil, ~65 ms) e leva a partida pela rede dela; os fixos abaixo ficam de reserva.
+    // Vazio = só os fixos.
     turnUrl: '',
     turnTimeout: 3,                     // s esperando o Worker; sem resposta, a sala sai com os fixos (e a próxima tenta de novo)
     turnReuse: 6,                       // h reaproveitando as credenciais (valem 24 h: sobra folga pra partida)

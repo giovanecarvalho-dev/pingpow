@@ -534,6 +534,7 @@ def t_lag(base):
 # TURN da Cloudflare (NET.turnUrl), numa cópia do projeto com o Worker simulado (um JSON no formato dele, com as
 # credenciais do TURN fixo: as da Cloudflare só existem no Worker de verdade):
 # - Worker respondendo: a sala usa as credenciais dele e a partida passa pelo TURN (relay=1);
+# - Worker respondendo com um TURN que não funciona (fora do ar ou chave apagada): a partida passa pelo TURN de reserva;
 # - Worker fora do ar (endereço que não responde): depois do prazo, a sala sai com os fixos e a partida conecta.
 def t_turn(base):
     t0 = time.time()
@@ -542,9 +543,12 @@ def t_turn(base):
     if not m or "turnUrl: '" not in cfg:
         record('TURN da Cloudflare (Worker simulado e fora do ar)', t0, False, 'config.js sem turnUrl ou sem TURN fixo'); return
     urls = re.findall(r"'([^']+)'", m.group(1))
-    mock = {'iceServers': [{'urls': ['stun:stun.l.google.com:19302']}, {'urls': urls, 'username': m.group(2), 'credential': m.group(3)}], 'ttl': 86400}
+    good = {'iceServers': [{'urls': ['stun:stun.l.google.com:19302']}, {'urls': urls, 'username': m.group(2), 'credential': m.group(3)}], 'ttl': 86400}
+    dead = {'iceServers': [{'urls': ['turn:192.0.2.1:3478?transport=udp'], 'username': 'x', 'credential': 'y'}], 'ttl': 86400}  # não responde
     texts, oks = [], []
-    for name, url, want, q in [('turn-ok', './ice-mock.json', 'cloudflare', '&relay=1'), ('turn-down', 'http://192.0.2.1/ice', 'fixo', '')]:
+    for name, url, mock, want, q in [('turn-ok', './ice-mock.json', good, 'cloudflare', '&relay=1'),
+                                     ('turn-bad', './ice-mock.json', dead, 'cloudflare', '&relay=1'),
+                                     ('turn-down', 'http://192.0.2.1/ice', good, 'fixo', '')]:
         proj = copy_project('proj-' + name)
         p = os.path.join(proj, 'js', 'config.js')
         open(p, 'w', encoding='utf-8').write(re.sub(r"turnUrl: '[^']*'", f"turnUrl: '{url}'", cfg))
@@ -557,6 +561,7 @@ def t_turn(base):
                   ['expect', f'netDebug.state().ice === "{want}"', f'credenciais: {want}'],
                   ['expect', 'netDebug.state().open && !netDebug.state().lost', 'conectado']]
         if q: checks.append(['expect', 'netDebug.state().relay', 'passando pelo TURN'])
+        if name == 'turn-bad': checks.append(['expect', 'netDebug.state().via.includes("expressturn")', 'pelo TURN de reserva'])
         host = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-host'],
             ['until', 'document.getElementById("room-code").textContent.length===4', 25],
             ['save', 'document.getElementById("room-code").textContent', code]] + checks + [['wait', 2]]
@@ -570,7 +575,7 @@ def t_turn(base):
         finally:
             srv.kill()
         oks.append(okh and okg); texts.append(f'[{name}: host]\n{th}\n[{name}: convidada]\n{tg}')
-    record('TURN da Cloudflare: credenciais do Worker (partida pelo TURN) e Worker fora do ar (sala com os fixos)', t0, all(oks), '\n'.join(texts))
+    record('TURN da Cloudflare: credenciais do Worker (partida pelo TURN), TURN dele sem funcionar (reserva) e Worker fora do ar (fixos)', t0, all(oks), '\n'.join(texts))
 
 
 def t_badcode(base):
