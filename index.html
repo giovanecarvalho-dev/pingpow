@@ -124,6 +124,16 @@
   <button class="big" id="btn-host" data-text="createRoom"></button>
   <button class="big" id="btn-join" data-text="joinRoom"></button>
   <button class="big" id="btn-online-back" data-text="back"></button>
+  <button class="chip" id="btn-turn" hidden></button>
+</section>
+
+<section class="screen online" id="screen-turn" hidden>
+  <h2 data-text="turnTitle"></h2>
+  <p class="label sub" data-text="turnInfo"></p>
+  <input id="turn-key" type="text" maxlength="200" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Chave do servidor rápido">
+  <p class="label net-status" id="turn-status"></p>
+  <button class="big" id="btn-turn-save" data-text="turnSave"></button>
+  <button class="big" id="btn-turn-back" data-text="back"></button>
 </section>
 
 <section class="screen online" id="screen-host" hidden>

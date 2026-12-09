@@ -286,6 +286,16 @@ input.code {
   -webkit-user-select: text; user-select: text; touch-action: manipulation;
 }
 input.code:focus { border-color: var(--accent); }
+/* Servidor rápido: botão discreto no Online e o campo da chave (colar: no iOS precisa do menu de texto liberado). */
+#btn-turn { margin-top: 10px; font-size: 18px; padding: 6px 14px; background: transparent; color: #d8c8ff; border-color: rgba(216, 200, 255, .45); box-shadow: none; opacity: .85; }
+#turn-key {
+  width: min(300px, 84vw); padding: 8px 10px; font-family: inherit; font-size: 22px; text-align: center; color: var(--fg);
+  text-shadow: none; background: #4a2352; border: 3px solid var(--ink); border-radius: 12px; outline: none;
+  box-shadow: 0 3px 0 var(--ink), inset 0 3px 0 rgba(0, 0, 0, .3);
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: manipulation;
+}
+#turn-key:focus { border-color: var(--accent); }
+#btn-turn-save { background: linear-gradient(#7cf29a, #2fb75a); color: #0f3a1d; text-shadow: none; }
 .net-status { min-height: 1.3em; max-width: 86vw; }
 .net-status.err { color: #ff8fa3; }
 #net-ping { position: absolute; right: calc(var(--sar) + 6px); top: calc(50% + 26px); min-width: 40px; text-align: center;

@@ -44,7 +44,7 @@ const P = new URLSearchParams(location.search);
 const num = (k) => (CONFIG.DEBUG ? +P.get(k) || 0 : 0);
 const LAG = num('lag'), JIT = num('jit'), LOSS = num('loss'), RLOSS = num('rloss'), RTO = 250;
 if (CONFIG.DEBUG) window.netDebug = { drop: () => conn && conn.close(),
-  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, via, ice: iceSrc, fast: !!(fast && fast.readyState === 'open'),
+  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, via, ice: iceSrc, turn, fast: !!(fast && fast.readyState === 'open'),
     open: !!(conn && conn.open), dropped, q: [outQ, inQ], early: early.size }) };
 
 function loadLib() {
@@ -63,30 +63,63 @@ function loadLib() {
 // Com NET.turnUrl, o TURN é o da Cloudflare: o Worker (tools/turn-worker.js) entrega credenciais de 24 h, guardadas
 // por NET.turnReuse h. Ele atende do lugar mais perto de cada celular e leva a partida pela rede dele. Sem resposta
 // em NET.turnTimeout s, a sala sai com os fixos do config (o TURN da Europa) e a próxima tenta de novo.
+// O Worker só entrega pra quem manda a chave do jogo (segredo dele): o endereço está no repositório, que é público,
+// a chave não. Ela fica guardada no celular (digitada uma vez em Online → Servidor rápido). Sem chave, nem pergunta:
+// a sala sai com os fixos.
 // ?debug=1&relay=1: só pelo TURN (testa se ele está funcionando; o ping mostra "servidor" e
 // netDebug.state() diz de onde vieram as credenciais (ice) e qual TURN a partida usou (via)).
 const RELAY_ONLY = CONFIG.DEBUG && P.get('relay') === '1';
+const KEY = 'pingpow.turnKey';
 let ice = null, iceAt = 0, iceFail = -Infinity, iceLoad = null, iceSrc = '';
+let iceGen = 0; // muda quando a chave muda: resposta de um pedido feito com a chave anterior não vale
+// Servidor rápido, pra tela: '' (sem Worker no config) · off (sem chave) · wait (perguntando) · ok · bad (chave
+// recusada) · fail (o Worker não respondeu).
+let turn = '';
+export const turnState = () => turn;
+export function turnKey() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
 
 // Pede as credenciais (no Online já começa: criar ou entrar na sala quase nunca espera). Nunca falha: sem
 // resposta, fica com os fixos. Depois de uma falha, espera 1 min antes de tentar de novo (Worker fora do ar
 // não atrasa cada sala).
 export function warm() {
+  if (!NET.turnUrl) { turn = ''; return Promise.resolve(); }
+  const k = turnKey();
+  if (!k) { turn = 'off'; return Promise.resolve(); }
+  if (iceLoad) return iceLoad;
   const now = Date.now();
-  if (!NET.turnUrl || iceLoad) return iceLoad || Promise.resolve();
   if ((ice && now - iceAt < NET.turnReuse * 3600e3) || now - iceFail < 60e3) return Promise.resolve();
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), NET.turnTimeout * 1000);
-  iceLoad = fetch(NET.turnUrl, { signal: ctl.signal, cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('respondeu ' + r.status))))
+  const gen = iceGen, ctl = new AbortController(), t = setTimeout(() => ctl.abort(), NET.turnTimeout * 1000);
+  const url = NET.turnUrl + (NET.turnUrl.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(k);
+  turn = 'wait';
+  const load = iceLoad = fetch(url, { signal: ctl.signal, cache: 'no-store' })
+    .then((r) => {
+      if (r.ok) return r.json();
+      const e = new Error('respondeu ' + r.status);
+      e.status = r.status;
+      throw e;
+    })
     .then((j) => {
       const list = j && Array.isArray(j.iceServers) ? j.iceServers.filter((s) => s && s.urls) : [];
       if (!list.some((s) => s.username && s.credential)) throw new Error('resposta sem TURN');
-      ice = list; iceAt = Date.now();
+      if (gen !== iceGen) return;
+      ice = list; iceAt = Date.now(); turn = 'ok';
       diag('TURN da Cloudflare: credenciais OK');
     })
-    .catch((e) => { iceFail = Date.now(); diag('TURN da Cloudflare não veio (' + (e.name === 'AbortError' ? 'tempo esgotado' : e.message) + '): usando os fixos'); })
-    .finally(() => { clearTimeout(t); iceLoad = null; });
-  return iceLoad;
+    .catch((e) => {
+      if (gen !== iceGen) return;
+      iceFail = Date.now(); turn = e.status === 403 ? 'bad' : 'fail';
+      diag('TURN da Cloudflare não veio (' + (e.name === 'AbortError' ? 'tempo esgotado' : e.status === 403 ? 'chave recusada' : e.message) + '): usando os fixos');
+    })
+    .finally(() => { clearTimeout(t); if (iceLoad === load) iceLoad = null; });
+  return load;
+}
+
+// Chave nova (ou '' pra apagar): esquece as credenciais e a última falha, e confere na hora.
+export function setTurnKey(k) {
+  k = String(k || '').trim();
+  try { if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); } catch { /* sem storage */ }
+  iceGen++; iceLoad = null; ice = null; iceAt = 0; iceFail = -Infinity;
+  return warm();
 }
 
 // Cloudflare (credenciais com folga até vencer) na frente, com os fixos atrás de reserva: o TURN listado primeiro

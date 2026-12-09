@@ -12,7 +12,7 @@ const screens = {
   boot: $('screen-boot'), menu: $('screen-menu'), pause: $('screen-pause'), over: $('screen-over'), sound: $('screen-sound'),
   online: $('screen-online'), host: $('screen-host'), join: $('screen-join'), coop: $('screen-coop'),
   card: $('screen-card'), cards: $('screen-cards'), album: $('screen-album'), rewards: $('screen-rewards'),
-  reset: $('screen-reset'),
+  reset: $('screen-reset'), turn: $('screen-turn'),
 };
 const POWER_ICON = { smash: 'fire', curve: 'curve', freeze: 'ice' }; // pixel art (js/icons.js)
 const POWER_SPRITE = { smash: 'icon_fire', curve: 'icon_curve', freeze: 'icon_ice' }; // trocam o emoji, se existirem
@@ -303,8 +303,26 @@ function initCoop(h) {
 // Menu Online: criar sala (mostra o código) ou entrar (digita o código).
 function initOnline(h) {
   const input = $('join-code'), go = $('btn-join-go');
-  $('btn-online').onclick = () => { show('online'); h.warm?.(); };
+  // Servidor rápido (TURN da Cloudflare): a chave vem de quem cuida do jogo e fica só neste celular. O botão só
+  // aparece com o Worker no config; o estado se atualiza quando a resposta dele chega.
+  const key = $('turn-key'), turnEl = $('turn-status');
+  const turnShow = () => {
+    const st = h.turnState?.() || '';
+    $('btn-turn').hidden = !st;
+    rich($('btn-turn'), TEXTS.turnChip + (st === 'ok' ? ' ✓' : ''));
+    rich(turnEl, TEXTS.turnStates[st] || '');
+    turnEl.dataset.state = st;
+    turnEl.classList.toggle('err', st === 'bad' || st === 'fail');
+    turnEl.classList.toggle('blink', st === 'wait');
+  };
+  const turnAsk = (p) => { turnShow(); if (p) p.then(turnShow); };
+  $('btn-online').onclick = () => { show('online'); turnAsk(h.warm?.()); };
   $('btn-online-back').onclick = () => show('menu');
+  $('btn-turn').onclick = () => { key.value = h.turnKey?.() || ''; turnShow(); show('turn'); };
+  const saveKey = () => { key.blur(); turnAsk(h.setTurnKey?.(key.value)); };
+  $('btn-turn-save').onclick = saveKey;
+  key.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveKey(); });
+  $('btn-turn-back').onclick = () => { key.blur(); show('online'); turnShow(); };
   $('btn-host').onclick = () => {
     $('host-mode').hidden = true;
     hostBack = 'online';

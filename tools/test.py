@@ -531,11 +531,47 @@ def t_lag(base):
     record('online com atraso de 4G (80 ms ± 30, perda 3% + 5% no confiável): cada uma decide a própria rebatida', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
-# TURN da Cloudflare (NET.turnUrl), numa cópia do projeto com o Worker simulado (um JSON no formato dele, com as
-# credenciais do TURN fixo: as da Cloudflare só existem no Worker de verdade):
-# - Worker respondendo: a sala usa as credenciais dele e a partida passa pelo TURN (relay=1);
-# - Worker respondendo com um TURN que não funciona (fora do ar ou chave apagada): a partida passa pelo TURN de reserva;
-# - Worker fora do ar (endereço que não responde): depois do prazo, a sala sai com os fixos e a partida conecta.
+# Servidor do projeto com o Worker do TURN simulado em /ice: confere a chave do jogo (?k=) como o de verdade (sem
+# ela, 403 "chave errada") e anota cada pedido (a chave que veio, ou None sem ?k=). Fila maior: no Windows, a de 5
+# recusa conexões quando o Chrome abre várias juntas.
+def serve_worker(folder, port, key, body, hits):
+    import functools, http.server
+    from urllib.parse import urlsplit, parse_qs
+    class H(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            u = urlsplit(self.path)
+            if u.path != '/ice': return super().do_GET()
+            k = parse_qs(u.query).get('k', [None])[0]
+            hits.append(k)
+            data = json.dumps(body).encode() if k == key else 'chave errada'.encode()
+            self.send_response(200 if k == key else 403)
+            self.send_header('Content-Type', 'application/json' if k == key else 'text/plain; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    class S(http.server.ThreadingHTTPServer): request_queue_size = 256
+    srv = S(('127.0.0.1', port), functools.partial(H, directory=folder))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+# Online → Servidor rápido → cola a chave (do arquivo) → Salvar → espera o estado (ok, bad, fail) → volta pro Online.
+def turn_key(keyfile, want):
+    return [['expect', vis('btn-turn'), 'botão do servidor rápido no Online'],
+            ['tapsel', '#btn-turn'], ['wait', 0.4], ['typefile', '#turn-key', keyfile, 5], ['tapsel', '#btn-turn-save'],
+            ['until', f'netDebug.state().turn === "{want}"', 10], ['eval', 'document.getElementById("turn-status").textContent'],
+            ['expect', f'document.getElementById("turn-status").dataset.state === "{want}"', f'tela da chave mostra: {want}'],
+            ['tapsel', '#btn-turn-back'], ['wait', 0.4]]
+
+
+# TURN da Cloudflare (NET.turnUrl), numa cópia do projeto com o Worker simulado (no formato dele, com as credenciais
+# do TURN fixo: as da Cloudflare só existem no Worker de verdade). A chave vai pela tela, como no celular:
+# - chave certa: a sala usa as credenciais dele e a partida passa pelo TURN (relay=1);
+# - chave certa, mas o TURN dele não funciona (fora do ar ou chave do TURN apagada): a partida passa pelo de reserva;
+# - Worker fora do ar (endereço que não responde): depois do prazo, a sala sai com os fixos e a partida conecta;
+# - sem chave (host: nem pergunta ao Worker) e chave errada (convidada: 403, a tela avisa): fixos, e conecta.
 def t_turn(base):
     t0 = time.time()
     cfg = open(os.path.join(ROOT, 'js', 'config.js'), encoding='utf-8').read()
@@ -545,16 +581,23 @@ def t_turn(base):
     urls = re.findall(r"'([^']+)'", m.group(1))
     good = {'iceServers': [{'urls': ['stun:stun.l.google.com:19302']}, {'urls': urls, 'username': m.group(2), 'credential': m.group(3)}], 'ttl': 86400}
     dead = {'iceServers': [{'urls': ['turn:192.0.2.1:3478?transport=udp'], 'username': 'x', 'credential': 'y'}], 'ttl': 86400}  # não responde
+    KEY, WRONG = 'chave-de-teste-' + os.urandom(6).hex(), 'chave-errada-de-teste'
+    right, wrong = os.path.join(TMP, 'turn-key.txt'), os.path.join(TMP, 'turn-key-wrong.txt')
+    open(right, 'w').write(KEY); open(wrong, 'w').write(WRONG)
     texts, oks = [], []
-    for name, url, mock, want, q in [('turn-ok', './ice-mock.json', good, 'cloudflare', '&relay=1'),
-                                     ('turn-bad', './ice-mock.json', dead, 'cloudflare', '&relay=1'),
-                                     ('turn-down', 'http://192.0.2.1/ice', good, 'fixo', '')]:
+    # nome, turnUrl, resposta do Worker, credenciais esperadas, parâmetros, passos da chave no host e na convidada, pedidos esperados no Worker
+    for name, url, mock, want, q, kh, kg, ask in [
+            ('turn-ok', './ice', good, 'cloudflare', '&relay=1', turn_key(right, 'ok'), turn_key(right, 'ok'), lambda h: len(h) >= 2 and all(k == KEY for k in h)),
+            ('turn-bad', './ice', dead, 'cloudflare', '&relay=1', turn_key(right, 'ok'), turn_key(right, 'ok'), lambda h: len(h) >= 2 and all(k == KEY for k in h)),
+            ('turn-down', 'http://192.0.2.1/ice', good, 'fixo', '', turn_key(right, 'fail'), turn_key(right, 'fail'), lambda h: h == []),
+            ('turn-nokey', './ice', good, 'fixo', '',
+             [['expect', vis('btn-turn'), 'botão do servidor rápido no Online'], ['expect', 'netDebug.state().turn === "off"', 'sem chave: nem pergunta']],
+             turn_key(wrong, 'bad'), lambda h: h == [WRONG])]:
         proj = copy_project('proj-' + name)
         p = os.path.join(proj, 'js', 'config.js')
         open(p, 'w', encoding='utf-8').write(re.sub(r"turnUrl: '[^']*'", f"turnUrl: '{url}'", cfg))
-        json.dump(mock, open(os.path.join(proj, 'ice-mock.json'), 'w'))
-        port = free_port(); srv = serve(proj, port)
-        time.sleep(0.5)
+        hits = []
+        port = free_port(); srv = serve_worker(proj, port, KEY, mock, hits)
         code = os.path.join(TMP, f'code-{name}.txt')
         st = 'JSON.stringify(netDebug.state())'
         checks = [['until', vis('hud'), 60], ['wait', 4], ['eval', st],
@@ -562,20 +605,27 @@ def t_turn(base):
                   ['expect', 'netDebug.state().open && !netDebug.state().lost', 'conectado']]
         if q: checks.append(['expect', 'netDebug.state().relay', 'passando pelo TURN'])
         if name == 'turn-bad': checks.append(['expect', 'netDebug.state().via.includes("expressturn")', 'pelo TURN de reserva'])
-        host = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-host'],
+        online = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4]]
+        host = online + kh + [['tapsel', '#btn-host'],
             ['until', 'document.getElementById("room-code").textContent.length===4', 25],
             ['save', 'document.getElementById("room-code").textContent', code]] + checks + [['wait', 2]]
-        guest = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40],
+        guest = online + kg + [['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40],
             ['tapsel', '#btn-join-go']] + checks
+        bad = name == 'turn-nokey'  # a chave errada deixa um erro 403 no console (o do navegador): é o esperado
         try:
             with ThreadPoolExecutor(2) as ex:
                 u = f'http://127.0.0.1:{port}/?debug=1&bot=hard&online=1' + q
-                fh, fg = ex.submit(browser, name + '-host', u, host), ex.submit(browser, name + '-guest', u, guest)
+                fh, fg = ex.submit(browser, name + '-host', u, host), ex.submit(browser, name + '-guest', u, guest, not bad)
                 (okh, th), (okg, tg) = fh.result(), fg.result()
         finally:
-            srv.kill()
-        oks.append(okh and okg); texts.append(f'[{name}: host]\n{th}\n[{name}: convidada]\n{tg}')
-    record('TURN da Cloudflare: credenciais do Worker (partida pelo TURN), TURN dele sem funcionar (reserva) e Worker fora do ar (fixos)', t0, all(oks), '\n'.join(texts))
+            srv.shutdown(); srv.server_close()
+        if bad:
+            n = re.search(r'^logs: (\d+)', tg, re.M)
+            okg = okg and 'FALHOU' not in tg and 'TIMEOUT' not in tg and bool(n) and int(n.group(1)) == len(re.findall(r'^LOG error: .*\b403\b', tg, re.M))
+        okw = ask(hits)
+        oks.append(okh and okg and okw)
+        texts.append(f'[{name}: host]\n{th}\n[{name}: convidada]\n{tg}\n[{name}: pedidos ao Worker] {"ok" if okw else "FALHOU"}: {hits}')
+    record('TURN da Cloudflare: chave certa (partida pelo TURN), TURN dele sem funcionar (reserva), Worker fora do ar (fixos), sem chave e chave errada (fixos)', t0, all(oks), '\n'.join(texts))
 
 
 def t_badcode(base):

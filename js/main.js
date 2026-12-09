@@ -894,6 +894,7 @@ ui.initUI({
   rematch,
   power: usePower,
   warm: () => net.warm(), // abriu o Online ou o Modo Conexão: já pede as credenciais do TURN
+  turnState: net.turnState, turnKey: net.turnKey, setTurnKey: net.setTurnKey, // servidor rápido (chave do Worker)
   onlineHost: (kind = null, lvl = 1) => { hostCoop = kind ? { kind, lvl } : null; net.host(netHandlers('host')); },
   onlineJoin: (code) => net.join(code, netHandlers('join')),
   onlineCancel: () => net.leave(),

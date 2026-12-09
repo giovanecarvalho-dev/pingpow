@@ -249,7 +249,8 @@ export const CONFIG = {
     fastBacklog: 1500, copyGap: 30,
     // TURN da Cloudflare: endereço do Worker (tools/turn-worker.js, o passo a passo está lá). Atende do lugar mais
     // perto de cada celular (no Brasil, ~65 ms) e leva a partida pela rede dela; os fixos abaixo ficam de reserva.
-    // Vazio = só os fixos.
+    // Vazio = só os fixos. Ele só entrega credenciais com a chave do jogo, que fica no Worker e nos celulares
+    // (Online → Servidor rápido), nunca aqui: o repositório é público.
     turnUrl: '',
     turnTimeout: 3,                     // s esperando o Worker; sem resposta, a sala sai com os fixos (e a próxima tenta de novo)
     turnReuse: 6,                       // h reaproveitando as credenciais (valem 24 h: sobra folga pra partida)
@@ -358,6 +359,13 @@ export const CONFIG = {
     shareCode: '📤 Mandar o código', copied: 'Código copiado!',
     shareText: 'Bora jogar {titulo}? 🏓 Abre o jogo, toca em Online → Entrar numa sala e digita o código: {codigo}',
     keepOpen: 'Deixa o jogo aberto até ela entrar.',
+    // Servidor rápido (TURN da Cloudflare): botão no Online e a tela da chave.
+    turnChip: '🌐 Servidor rápido', turnTitle: '🌐 Servidor rápido', turnSave: 'Salvar',
+    turnInfo: 'Quando o 4G não deixa os celulares se ligarem direto, a partida passa por um servidor. Com a chave, é um aqui perto; sem ela, um na Europa, com mais atraso.',
+    turnStates: {
+      off: 'Sem chave. Cole aqui a chave que te mandaram.', wait: 'Conferindo a chave…', ok: 'Chave certa! Servidor rápido ligado ✓',
+      bad: 'Chave errada. Confira e cole de novo.', fail: 'O servidor não respondeu agora. A chave ficou salva: ele tenta de novo na próxima sala.',
+    },
     codeShort: 'O código tem 4 letras.', connecting: 'Conectando…', connected: 'Conectou! 🎉',
     netServer: 'Sem conexão com o servidor. Confira a internet e tente de novo.',
     netNoRoom: 'Sala não encontrada. Confira o código.',
