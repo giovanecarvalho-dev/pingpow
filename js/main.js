@@ -893,6 +893,7 @@ ui.initUI({
   closeCard: () => closeCard(),
   rematch,
   power: usePower,
+  warm: () => net.warm(), // abriu o Online ou o Modo Conexão: já pede as credenciais do TURN
   onlineHost: (kind = null, lvl = 1) => { hostCoop = kind ? { kind, lvl } : null; net.host(netHandlers('host')); },
   onlineJoin: (code) => net.join(code, netHandlers('join')),
   onlineCancel: () => net.leave(),

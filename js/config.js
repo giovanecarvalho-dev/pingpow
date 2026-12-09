@@ -20,7 +20,7 @@ if (DEV) {
 }
 
 export const CONFIG = {
-  VERSION: '0.9.9',
+  VERSION: '0.9.10',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -244,8 +244,16 @@ export const CONFIG = {
     pingEvery: 1, timeout: 3,           // s entre pings · s sem nenhuma mensagem = conexão caiu
     reconnectSecs: 10, retryEvery: 2,   // s tentando reconectar antes de voltar ao menu · s entre tentativas
     joinTimeout: 20,                    // s pra criar/entrar numa sala (o servidor leva até ~10 s pra dizer que a sala não existe)
-    // STUN/TURN. O TURN entra quando o 4G não deixa os celulares se ligarem direto: a partida passa por ele, e o
-    // lag é a ida e volta até lá. O da ExpressTURN fica na Europa (~260 ms daqui até ele).
+    // Canal rápido: bytes na fila (rede lenta ou congestionada) a partir dos quais o snapshot/dedo é descartado em vez
+    // de esperar (o próximo já traz o estado novo) · ms entre as duas cópias rápidas de cada mensagem do confiável.
+    fastBacklog: 1500, copyGap: 30,
+    // TURN da Cloudflare: endereço do Worker (tools/turn-worker.js, o passo a passo está lá). Atende do lugar mais
+    // perto de cada celular (no Brasil, ~65 ms) e leva a partida pela rede dela. Vazio = só os fixos abaixo.
+    turnUrl: '',
+    turnTimeout: 3,                     // s esperando o Worker; sem resposta, a sala sai com os fixos (e a próxima tenta de novo)
+    turnReuse: 6,                       // h reaproveitando as credenciais (valem 24 h: sobra folga pra partida)
+    // STUN/TURN fixos (reserva). O TURN entra quando o 4G não deixa os celulares se ligarem direto: a partida passa
+    // por ele, e o lag é a ida e volta até lá. O da ExpressTURN fica na Europa (~260 ms daqui, ~400 ms de ping na partida).
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'],

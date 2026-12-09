@@ -266,7 +266,7 @@ function fillLevels() {
 function initCoop(h) {
   const where = $('coop-where'), levels = $('coop-levels');
   let lvl = 1;
-  $('btn-coop').onclick = () => { coopInfo(); show('coop'); };
+  $('btn-coop').onclick = () => { coopInfo(); show('coop'); h.warm?.(); };
   document.querySelectorAll('[data-coop]').forEach((b) => {
     rich(b.querySelector('.nm'), TEXTS.coopNames[b.dataset.coop]);
     b.onclick = () => {
@@ -303,7 +303,7 @@ function initCoop(h) {
 // Menu Online: criar sala (mostra o código) ou entrar (digita o código).
 function initOnline(h) {
   const input = $('join-code'), go = $('btn-join-go');
-  $('btn-online').onclick = () => show('online');
+  $('btn-online').onclick = () => { show('online'); h.warm?.(); };
   $('btn-online-back').onclick = () => show('menu');
   $('btn-host').onclick = () => {
     $('host-mode').hidden = true;

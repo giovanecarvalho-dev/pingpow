@@ -2,7 +2,11 @@
 // Não sabe nada do jogo: entrega mensagens (objetos JSON) e avisa quando a conexão cai ou volta.
 // Dois canais na mesma conexão: o do PeerJS (confiável e em ordem: eventos, vereditos, pausa…) e o "rápido"
 // (sem ordem e sem reenvio, como UDP: dedo e snapshots, ~60/s). No rápido, um pacote perdido no 4G não
-// segura os seguintes; o próximo já traz o estado novo.
+// segura os seguintes; o próximo já traz o estado novo. Com a rede congestionada, o rápido descarta em vez de
+// fazer fila (a fila é que levava o ping a segundos).
+// Tudo que vai pelo confiável também vai copiado pelo rápido (na hora e de novo logo depois): se o pacote do
+// confiável se perde, a cópia chega sem esperar o reenvio, e a rebatida da outra não fica presa. Cada mensagem do
+// confiável tem número (q): quem recebe entrega em ordem e uma vez só, venha por onde vier.
 import { CONFIG } from './config.js';
 
 const { NET } = CONFIG;
@@ -17,6 +21,11 @@ let timer = 0, joinTimer = 0, lib = null, startedAt = 0;
 // que voltou mais rápido (a de menor atraso dá a estimativa mais justa).
 let clk = 0, clkOk = false, samples = [];
 let relay = false, via = ''; // a conexão passa por um servidor TURN (sem caminho direto entre os celulares) · qual (o daqui)
+// Ordem do confiável: número da última mensagem enviada e da última entregue; as que chegam adiantadas (cópia
+// rápida de uma posterior a uma que se perdeu) esperam a que falta. Zera a cada conexão nova (hello/welcome).
+let outQ = 0, inQ = 0;
+const early = new Map();
+let dropped = 0; // mensagens do rápido descartadas por fila (rede congestionada)
 
 export const getRole = () => role;
 export const getPing = () => ping;
@@ -30,10 +39,13 @@ export const toRemote = (t) => t + clk;
 export const clockOk = () => clkOk;
 // ?debug=1: netDebug.drop() derruba a conexão (testa a reconexão).
 // &lag=80&jit=20&loss=0.05: atraso de ida (ms), variação e perda no canal rápido, pra testar como no 4G.
+// &rloss=0.05: pacote do confiável perdido (sai de novo depois de RTO ms e segura os seguintes, como o reenvio do SCTP).
 const P = new URLSearchParams(location.search);
-const LAG = CONFIG.DEBUG ? +P.get('lag') || 0 : 0, JIT = CONFIG.DEBUG ? +P.get('jit') || 0 : 0, LOSS = CONFIG.DEBUG ? +P.get('loss') || 0 : 0;
+const num = (k) => (CONFIG.DEBUG ? +P.get(k) || 0 : 0);
+const LAG = num('lag'), JIT = num('jit'), LOSS = num('loss'), RLOSS = num('rloss'), RTO = 250;
 if (CONFIG.DEBUG) window.netDebug = { drop: () => conn && conn.close(),
-  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, via, fast: !!(fast && fast.readyState === 'open'), open: !!(conn && conn.open) }) };
+  state: () => ({ role, lost, ping, clk: Math.round(clk), relay, via, ice: iceSrc, fast: !!(fast && fast.readyState === 'open'),
+    open: !!(conn && conn.open), dropped, q: [outQ, inQ], early: early.size }) };
 
 function loadLib() {
   if (window.Peer) return Promise.resolve();
@@ -47,10 +59,47 @@ function loadLib() {
   return lib;
 }
 
-// Servidores ICE (STUN/TURN) do config. ?debug=1&relay=1: só pelo TURN (testa se ele está funcionando; o ping
-// mostra "servidor" e netDebug.state().via diz qual TURN a partida usou).
+// ---------- Servidores ICE (STUN/TURN) ----------
+// Com NET.turnUrl, o TURN é o da Cloudflare: o Worker (tools/turn-worker.js) entrega credenciais de 24 h, guardadas
+// por NET.turnReuse h. Ele atende do lugar mais perto de cada celular e leva a partida pela rede dele. Sem resposta
+// em NET.turnTimeout s, a sala sai com os fixos do config (o TURN da Europa) e a próxima tenta de novo.
+// ?debug=1&relay=1: só pelo TURN (testa se ele está funcionando; o ping mostra "servidor" e
+// netDebug.state() diz de onde vieram as credenciais (ice) e qual TURN a partida usou (via)).
 const RELAY_ONLY = CONFIG.DEBUG && P.get('relay') === '1';
-const peerOpts = () => (NET.iceServers ? { config: { iceServers: NET.iceServers, ...(RELAY_ONLY ? { iceTransportPolicy: 'relay' } : {}) } } : {});
+let ice = null, iceAt = 0, iceFail = -Infinity, iceLoad = null, iceSrc = '';
+
+// Pede as credenciais (no Online já começa: criar ou entrar na sala quase nunca espera). Nunca falha: sem
+// resposta, fica com os fixos. Depois de uma falha, espera 1 min antes de tentar de novo (Worker fora do ar
+// não atrasa cada sala).
+export function warm() {
+  const now = Date.now();
+  if (!NET.turnUrl || iceLoad) return iceLoad || Promise.resolve();
+  if ((ice && now - iceAt < NET.turnReuse * 3600e3) || now - iceFail < 60e3) return Promise.resolve();
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), NET.turnTimeout * 1000);
+  iceLoad = fetch(NET.turnUrl, { signal: ctl.signal, cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('respondeu ' + r.status))))
+    .then((j) => {
+      const list = j && Array.isArray(j.iceServers) ? j.iceServers.filter((s) => s && s.urls) : [];
+      if (!list.some((s) => s.username && s.credential)) throw new Error('resposta sem TURN');
+      ice = list; iceAt = Date.now();
+      diag('TURN da Cloudflare: credenciais OK');
+    })
+    .catch((e) => { iceFail = Date.now(); diag('TURN da Cloudflare não veio (' + (e.name === 'AbortError' ? 'tempo esgotado' : e.message) + '): usando os fixos'); })
+    .finally(() => { clearTimeout(t); iceLoad = null; });
+  return iceLoad;
+}
+
+// Cloudflare (credenciais com folga até vencer) + o STUN fixo; senão, os fixos (com o TURN da Europa).
+function iceServers() {
+  const cf = !!ice && Date.now() - iceAt < 20 * 3600e3;
+  iceSrc = cf ? 'cloudflare' : 'fixo';
+  return cf ? [...ice, ...NET.iceServers.filter((s) => !s.username)] : NET.iceServers;
+}
+function peerOpts() {
+  const list = iceServers();
+  diag('ICE: ' + iceSrc + (RELAY_ONLY ? ' (só TURN)' : ''));
+  return { config: { iceServers: list, ...(RELAY_ONLY ? { iceTransportPolicy: 'relay' } : {}) } };
+}
 
 function newCode() {
   let c = '';
@@ -58,27 +107,41 @@ function newCode() {
   return c;
 }
 
-// Atraso artificial (só no ?debug=1&lag=…). No canal confiável a ordem se mantém.
+// Atraso artificial (só no ?debug=1&lag=…). No canal confiável a ordem se mantém. extra: ms a mais (reenvio).
 let lagLast = 0;
-function later(fn, ordered) {
-  if (!LAG && !JIT) { fn(); return; }
-  let at = performance.now() + LAG + Math.random() * JIT;
+function later(fn, ordered, extra = 0) {
+  const now = performance.now();
+  let at = now + LAG + Math.random() * JIT + extra;
   if (ordered) { at = Math.max(at, lagLast); lagLast = at; }
-  setTimeout(fn, at - performance.now());
+  if (at <= now) fn(); else setTimeout(fn, at - now);
 }
 
-// Canal confiável e em ordem (o do PeerJS).
+// Canal confiável e em ordem (o do PeerJS), com número, mais a cópia pelo rápido: agora e NET.copyGap ms depois
+// (pacote separado: uma perda curta não leva as duas).
 export function send(msg) {
   const c = conn;
-  if (c && c.open) later(() => { if (c.open) try { c.send(msg); } catch { /* canal fechando */ } }, true);
+  if (!c || !c.open) return;
+  const m = { ...msg, q: ++outQ };
+  later(() => { if (c.open) try { c.send(m); } catch { /* canal fechando */ } }, true, RLOSS && Math.random() < RLOSS ? RTO : 0);
+  const f = fast, data = JSON.stringify(m);
+  const copy = () => { if (f && f === fast) push(f, data); };
+  copy();
+  setTimeout(copy, NET.copyGap);
 }
 
 // Canal rápido (sem ordem, sem reenvio). Se ainda não abriu (ou o navegador não deixou), vai pelo confiável.
 export function sendFast(msg) {
   const f = fast;
-  if (!f || f.readyState !== 'open' || f.bufferedAmount > 64000) { send(msg); return; }
+  if (!f || f.readyState !== 'open') { send(msg); return; }
+  push(f, JSON.stringify(msg));
+}
+
+// Manda pelo rápido, a não ser que já tenha fila: aí a rede não está dando conta, e esta mensagem chegaria velha
+// (a próxima já traz o estado novo; a cópia do confiável chega pelo confiável).
+function push(f, data) {
+  if (f.readyState !== 'open') return;
+  if (f.bufferedAmount > NET.fastBacklog) { dropped++; return; }
   if (LOSS && Math.random() < LOSS) return;
-  const data = JSON.stringify(msg);
   later(() => { if (f.readyState === 'open') try { f.send(data); } catch { /* fechando */ } }, false);
 }
 
@@ -94,7 +157,7 @@ function openFast(c) {
       if (f !== fast) return;
       let msg = null;
       try { msg = JSON.parse(e.data); } catch { return; }
-      if (msg && typeof msg === 'object') receive(msg);
+      if (msg && typeof msg === 'object') deliver(msg);
     };
   } catch { fast = null; }
   checkRelay(c);
@@ -104,6 +167,9 @@ function closeFast() {
   if (fast) try { fast.close(); } catch { /* ignora */ }
   fast = null;
 }
+
+// Conexão nova (primeira ou reconexão): a numeração do confiável recomeça dos dois lados.
+function resetOrder() { outQ = inQ = 0; early.clear(); }
 
 // A conexão é direta ou passa por servidor (TURN)? Pelo par de candidatos escolhido no getStats.
 async function checkRelay(c) {
@@ -131,7 +197,6 @@ async function checkRelay(c) {
 // ---------- Diagnóstico da conexão ----------
 // Só no console (F12): não aparece na tela.
 function diag(m) { if (CONFIG.DEBUG) console.log('[NET]', m); }
-function diagHide() {}
 function watchIce(c, who) {
   const iv = setInterval(() => {
     const pc = c.peerConnection;
@@ -144,7 +209,7 @@ function watchIce(c, who) {
     });
     pc.addEventListener('iceconnectionstatechange', () => {
       diag(`${who}: ICE = ${pc.iceConnectionState}`);
-      if (pc.iceConnectionState === 'failed') diag('BUG: ICE FALHOU - sem caminho entre os aparelhos. Precisa de servidor TURN (NET.iceServers no config.js).');
+      if (pc.iceConnectionState === 'failed') diag('BUG: ICE FALHOU - sem caminho entre os aparelhos. Precisa de servidor TURN (NET.turnUrl ou NET.iceServers no config.js).');
     });
     pc.addEventListener('connectionstatechange', () => diag(`${who}: conexão = ${pc.connectionState}`));
   }, 50);
@@ -155,10 +220,10 @@ function watchIce(c, who) {
 export async function host(handlers) {
   leave();
   h = handlers; role = 'host';
-  // O prazo conta desde o toque: cobre o carregamento do PeerJS e a resposta do servidor (o código).
+  // O prazo conta desde o toque: cobre o carregamento do PeerJS, as credenciais do TURN e a resposta do servidor (o código).
   diag('host: criando sala...');
   joinTimer = setTimeout(() => fail('server'), NET.joinTimeout * 1000);
-  try { await loadLib(); } catch { return fail('server'); }
+  try { await Promise.all([loadLib(), warm()]); } catch { return fail('server'); }
   if (role === 'host' && h === handlers) openHost();
 }
 
@@ -190,11 +255,12 @@ function accept(c) {
       const again = !!conn;
       if (conn && conn !== c) try { conn.close(); } catch { /* já fechou */ }
       conn = c; sid = msg.sid;
+      resetOrder();
       c.send({ t: 'welcome' });
       openFast(c);
       touch();
       if (again) back(); else { startTimer(); h.ready?.(); }
-    } else if (c === conn) receive(msg);
+    } else if (c === conn) deliver(msg);
   });
   c.on('close', () => { if (c === conn) goLost(); });
   c.on('error', () => { if (c === conn) goLost(); });
@@ -211,7 +277,7 @@ export async function join(roomCode, handlers) {
   h = handlers; role = 'guest'; code = roomCode;
   sid = Math.random().toString(36).slice(2, 10);
   joinTimer = setTimeout(() => { if (!started) fail('fail'); }, NET.joinTimeout * 1000); // desde o toque
-  try { await loadLib(); } catch { return fail('server'); }
+  try { await Promise.all([loadLib(), warm()]); } catch { return fail('server'); }
   if (role !== 'guest' || h !== handlers) return;
   const p = peer = new window.Peer(peerOpts());
   p.on('open', (id) => { diag('convidada: servidor OK (' + id + ')'); if (p === peer && (!started || lost)) dial(); });
@@ -234,19 +300,36 @@ function dial() {
     if (msg.t === 'welcome') {
       if (conn && conn !== c) try { conn.close(); } catch { /* ignora */ }
       conn = c; pending = null;
+      resetOrder();
       openFast(c);
       touch();
       if (started) back();
       else { started = true; clearTimeout(joinTimer); startTimer(); h.ready?.(); }
-    } else if (c === conn) receive(msg);
+    } else if (c === conn) deliver(msg);
   });
   c.on('close', () => { if (c === conn) goLost(); });
   c.on('error', () => { if (c === conn) goLost(); });
 }
 
 // ---------- Comum ----------
-function receive(msg) {
+// Mensagem que chegou (por qualquer canal). As numeradas (do confiável, ou a cópia rápida delas) saem em ordem e
+// uma vez só; a adiantada espera a que falta, que vem pelo confiável.
+function deliver(msg) {
   touch();
+  const q = msg.q;
+  if (typeof q !== 'number') { receive(msg); return; }
+  if (q <= inQ) return; // a outra cópia já chegou
+  if (q > inQ + 1) { if (early.size < 256) early.set(q, msg); return; }
+  inQ = q;
+  receive(msg);
+  while (role && early.has(inQ + 1)) {
+    const m = early.get(inQ + 1);
+    early.delete(++inQ);
+    receive(m);
+  }
+}
+
+function receive(msg) {
   if (msg.t === 'ping') sendFast({ t: 'pong', ts: msg.ts, h: performance.now() });
   else if (msg.t === 'pong') pong(msg);
   else h.message?.(msg);
@@ -270,7 +353,7 @@ function touch() {
 }
 
 function startTimer() {
-  diag('CONECTADO!'); diagHide();
+  diag('CONECTADO!');
   clearInterval(timer);
   lastRecv = lastPing = startedAt = performance.now();
   timer = setInterval(tick, 200);
@@ -334,4 +417,5 @@ export function leave(bye = false) {
   peer = conn = pending = null;
   role = null; started = false; lost = false; ping = 0; h = {};
   clk = 0; clkOk = false; samples = []; relay = false; via = '';
+  resetOrder(); dropped = 0;
 }

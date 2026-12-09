@@ -6,7 +6,7 @@
 # CPU × CPU, 2 Jogadoras, online com duas "jogadoras" (partida, revanche, pausa, queda, saída),
 # código errado, sprites (com provisórios) e offline + atualização do service worker.
 # Só biblioteca padrão. Precisa de google-chrome e node. Sem Pillow, pula os sprites; sem internet, pula o online.
-import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from itertools import zip_longest
 from concurrent.futures import ThreadPoolExecutor
 
@@ -498,8 +498,10 @@ def t_online(base):
     record('online: partida, revanche, pausa, queda/reconexão e saída', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
 
 
-# Online com atraso de 4G simulado (ida 80 ms ± 30, 3% de perda no canal rápido): a partida termina, cada uma
-# decide a própria rebatida (o host não corrige a convidada) e o host não precisa decidir por ela por falta de veredito.
+# Online com atraso de 4G simulado (ida 80 ms ± 30, 3% de perda no canal rápido e 5% de pacotes do confiável que
+# só chegam no reenvio, segurando os seguintes): a partida termina, cada uma decide a própria rebatida (o host não
+# corrige a convidada), o host não precisa decidir por ela por falta de veredito (a cópia rápida chega antes do
+# reenvio) e nenhuma mensagem fica presa esperando outra.
 def t_lag(base):
     t0 = time.time()
     code = os.path.join(TMP, 'code-lag.txt')
@@ -511,20 +513,64 @@ def t_lag(base):
         ['wait', 3],  # dá tempo da convidada ver o fim antes de fechar
         ['expect', 'gameDebug.net().verdicts >= 8', 'vereditos da convidada aceitos'],
         ['expect', 'gameDebug.net().timeouts === 0', 'nenhuma rebatida dela decidida aqui por atraso'],
-        ['expect', 'netDebug.state().fast', 'canal rápido aberto']]
+        ['expect', 'netDebug.state().fast', 'canal rápido aberto'],
+        ['expect', 'netDebug.state().early === 0', 'nenhuma mensagem presa esperando outra']]
     guest = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
         ['until', vis('hud'), 45], ['until', vis('screen-over'), 240], ['eval', 'JSON.stringify(gameDebug.state())'], SCORE,
         ['eval', net], ['eval', 'JSON.stringify(netDebug.state())'],
         ['expect', 'gameDebug.net().verdicts >= 8', 'rebatidas do host recebidas'],
         ['expect', 'gameDebug.net().overrides === 0', 'nenhuma rebatida dela desfeita pelo host'],
         ['expect', 'gameDebug.net().resync === 0 && gameDebug.net().unstuck === 0', 'bola sempre em dia (sem ressincronizar)'],
-        ['expect', 'Math.abs(netDebug.state().clk) > 0 || true', 'relógio']]
-    q = os.environ.get('LAGQ', '&lag=80&jit=30&loss=0.03')
+        ['expect', 'Math.abs(netDebug.state().clk) > 0 || true', 'relógio'],
+        ['expect', 'netDebug.state().early === 0', 'nenhuma mensagem presa esperando outra']]
+    q = os.environ.get('LAGQ', '&lag=80&jit=30&loss=0.03&rloss=0.05')
     with ThreadPoolExecutor(2) as ex:
         fh = ex.submit(browser, 'lag-host', base + '/?debug=1&bot=hard&online=1' + q, host)
         fg = ex.submit(browser, 'lag-guest', base + '/?debug=1&bot=normal&online=1' + q, guest)
         (okh, th), (okg, tg) = fh.result(), fg.result()
-    record('online com atraso de 4G (80 ms ± 30, perda 3%): cada uma decide a própria rebatida', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+    record('online com atraso de 4G (80 ms ± 30, perda 3% + 5% no confiável): cada uma decide a própria rebatida', t0, okh and okg, '[host]\n' + th + '\n[convidada]\n' + tg)
+
+
+# TURN da Cloudflare (NET.turnUrl), numa cópia do projeto com o Worker simulado (um JSON no formato dele, com as
+# credenciais do TURN fixo: as da Cloudflare só existem no Worker de verdade):
+# - Worker respondendo: a sala usa as credenciais dele e a partida passa pelo TURN (relay=1);
+# - Worker fora do ar (endereço que não responde): depois do prazo, a sala sai com os fixos e a partida conecta.
+def t_turn(base):
+    t0 = time.time()
+    cfg = open(os.path.join(ROOT, 'js', 'config.js'), encoding='utf-8').read()
+    m = re.search(r"urls: \[('turn:[^\]]+)\],\s*username: '([^']+)', credential: '([^']+)'", cfg)
+    if not m or "turnUrl: '" not in cfg:
+        record('TURN da Cloudflare (Worker simulado e fora do ar)', t0, False, 'config.js sem turnUrl ou sem TURN fixo'); return
+    urls = re.findall(r"'([^']+)'", m.group(1))
+    mock = {'iceServers': [{'urls': ['stun:stun.l.google.com:19302']}, {'urls': urls, 'username': m.group(2), 'credential': m.group(3)}], 'ttl': 86400}
+    texts, oks = [], []
+    for name, url, want, q in [('turn-ok', './ice-mock.json', 'cloudflare', '&relay=1'), ('turn-down', 'http://192.0.2.1/ice', 'fixo', '')]:
+        proj = copy_project('proj-' + name)
+        p = os.path.join(proj, 'js', 'config.js')
+        open(p, 'w', encoding='utf-8').write(re.sub(r"turnUrl: '[^']*'", f"turnUrl: '{url}'", cfg))
+        json.dump(mock, open(os.path.join(proj, 'ice-mock.json'), 'w'))
+        port = free_port(); srv = serve(proj, port)
+        time.sleep(0.5)
+        code = os.path.join(TMP, f'code-{name}.txt')
+        st = 'JSON.stringify(netDebug.state())'
+        checks = [['until', vis('hud'), 60], ['wait', 4], ['eval', st],
+                  ['expect', f'netDebug.state().ice === "{want}"', f'credenciais: {want}'],
+                  ['expect', 'netDebug.state().open && !netDebug.state().lost', 'conectado']]
+        if q: checks.append(['expect', 'netDebug.state().relay', 'passando pelo TURN'])
+        host = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-host'],
+            ['until', 'document.getElementById("room-code").textContent.length===4', 25],
+            ['save', 'document.getElementById("room-code").textContent', code]] + checks + [['wait', 2]]
+        guest = BOOT + [['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40],
+            ['tapsel', '#btn-join-go']] + checks
+        try:
+            with ThreadPoolExecutor(2) as ex:
+                u = f'http://127.0.0.1:{port}/?debug=1&bot=hard&online=1' + q
+                fh, fg = ex.submit(browser, name + '-host', u, host), ex.submit(browser, name + '-guest', u, guest)
+                (okh, th), (okg, tg) = fh.result(), fg.result()
+        finally:
+            srv.kill()
+        oks.append(okh and okg); texts.append(f'[{name}: host]\n{th}\n[{name}: convidada]\n{tg}')
+    record('TURN da Cloudflare: credenciais do Worker (partida pelo TURN) e Worker fora do ar (sala com os fixos)', t0, all(oks), '\n'.join(texts))
 
 
 def t_badcode(base):
@@ -606,7 +652,7 @@ def main():
     port = free_port(); srv = serve(ROOT, port); base = f'http://127.0.0.1:{port}'
     time.sleep(0.5)
     local = [t_cpu, t_local, t_offline, t_coop, t_letters, t_sintonia, t_missions, t_bridge, t_album, t_reset, t_rewards, t_chest]
-    duo = [t_online, t_lag, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
+    duo = [t_online, t_lag, t_turn, t_coop_online, t_sintonia_online, t_missions_online, t_bridge_online, t_chest_online]  # abrem 2 Chromes
     if internet(): local.append(t_badcode)
     else: duo = []; print('⚠️  sem acesso ao servidor do PeerJS: online pulado', flush=True)
     try:
