@@ -50,8 +50,10 @@ let meeting = false;  // "Distância não separa": as duas andando até o meio d
 function newGame(mode, keys, level, aiSides, coop = null, lvl = 1) {
   const ais = [null, null];
   for (const s of aiSides) ais[s] = createAI(coop ? 'coop' : level, s);
-  return { m: createMatch(mode, keys, level, coop, lvl), pw: createPowers(), ais, restartAt: 0 };
+  return { m: createMatch(mode, keys, level, coop, lvl, startMission(coop, lvl)), pw: createPowers(), ais, restartAt: 0 };
 }
+// Nossa Sintonia: missão em que o nível começa (as que já cumpriram numa tentativa que acabou no tempo ficam salvas).
+const startMission = (coop, lvl) => (coop === 'sintonia' ? progress.missionAt(lvl) : 0);
 const newDemo = () => newGame('cpu', ['a', 'b'], CONFIG.CPU.demoLevel, [0, 1]);
 const isHost = () => net.getRole() === 'host';
 const onlineGame = () => !!game && game.m.mode === 'online';
@@ -102,7 +104,7 @@ function beginMatch(g) {
   if (g.m.coop) resetCards(); // cartas: desafio próprio, objeto 💌 da sintonia e mensagem de uma delas no baú
   const lv = g.m.coop && levelOf(g.m.coop);
   if (lv) {
-    const c = g.m.coop, goal = c.missions ? TEXTS.missionLine.replace('{i}', 1).replace('{t}', c.missions.length).replace('{txt}', missionText(c.missions[0])) : TEXTS.levelGoal;
+    const c = g.m.coop, goal = c.missions ? TEXTS.missionLine.replace('{i}', c.mi + 1).replace('{t}', c.missions.length).replace('{txt}', missionText(c.missions[c.mi])) : TEXTS.levelGoal;
     setTimeout(() => { if (game === g) ui.toast(TEXTS.levelStart.replace('{n}', c.level).replace('{nome}', lv.name), 2.6, 'rally', goal); }, 300);
     const lock = lv.lock && Math.min(...Object.values(lv.lock));
     const hint = lv.assist ? TEXTS.assistHint : lock ? TEXTS.lockHint.replace('{n}', lock) : '';
@@ -352,11 +354,13 @@ function onCollect(g, e, live) {
   ui.popScore(0); ui.popScore(1);
 }
 
-// Missão cumprida (níveis 3 a 5): comemora e mostra a próxima.
+// Missão cumprida (níveis 3 a 5): comemora, guarda (se o tempo acabar, a próxima tentativa começa na seguinte) e
+// mostra a próxima. Online, as duas guardam.
 function onMission(g, e, live) {
   fx.burst(W / 2, CONFIG.WORLD.h / 2, 26, C.hearts, { heart: true, speed: [40, 140], life: [0.7, 1.3], size: [1, 2], grav: -30, drag: 2 });
   if (!live) return;
   const c = g.m.coop, next = c.missions[e.i];
+  if (next) progress.setMission(c.level, e.i);
   if (next) ui.toast(TEXTS.missionDone, 2.4, 'rally', TEXTS.missionLine.replace('{i}', e.i + 1).replace('{t}', c.missions.length).replace('{txt}', missionText(next)));
   sfx.point(true, false);
 }
@@ -371,8 +375,11 @@ function onTimeUp(g, e, live) {
   audio.music(null);
   sfx.lose();
   setTimeout(() => { if (state === 'GAME_OVER') audio.music('menu'); }, 2200);
-  const lv = levelOf(c);
-  ui.showCoopOver(g.m, TEXTS.timeUp, lv ? TEXTS.timeUpSub.replace('{n}', c.level).replace('{nome}', lv.name) : TEXTS.bridgeTimeUp, TEXTS.tryAgain);
+  const lv = levelOf(c), mi = Math.max(0, e.mi != null ? e.mi : c.mi);
+  if (lv && c.missions) progress.setMission(c.level, mi); // a missão em que estavam (se um aviso de missão se perdeu no online)
+  const sub = !lv ? TEXTS.bridgeTimeUp : c.missions ? TEXTS.timeUpSub.replace('{i}', Math.min(mi + 1, c.missions.length)).replace('{t}', c.missions.length)
+    : TEXTS.levelStart.replace('{n}', c.level).replace('{nome}', lv.name);
+  ui.showCoopOver(g.m, TEXTS.timeUp, sub, TEXTS.tryAgain);
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
 }
@@ -393,8 +400,11 @@ function onLevelUp(g, e, live) {
   ui.showCoopOver(g.m, last ? TEXTS.allDone : TEXTS.levelDone,
     TEXTS.levelReward.replace('{h}', COOP.sintonia.levelHearts).replace('{nome}', levelOf(c).name), last ? TEXTS.levelAgain : TEXTS.levelNext);
   if (found) ui.overNote(TEXTS.secretFound);
+  progress.clearMission(c.level); // jogar de novo: começa da 1ª missão
   addHearts(COOP.sintonia.levelHearts);
   progress.achieve('sintonia_' + c.level);
+  // Online, o nível pode ter sido liberado no outro celular: as páginas dos anteriores entram juntas (sem aviso).
+  for (let i = 1; i < c.level; i++) progress.achieve('sintonia_' + i, true);
   if (g.m.mode === 'online' && votes[1]) ui.rematchAsk(nameOf(g.m, 1));
   if (BOT) setTimeout(() => { if (state === 'GAME_OVER') rematch(); }, 3000);
 }
@@ -663,13 +673,14 @@ function startOnline() {
   g.m.paddles[1].remote = true;
   g.out = [];
   remoteIn = null;
-  net.send({ t: 'start', keys, coop: hostCoop && hostCoop.kind, lvl: hostCoop && hostCoop.lvl, sv: g.m.server, id: g.id });
+  const mi = g.m.coop ? g.m.coop.mi : 0; // Sintonia: missão em que começa (a deste celular)
+  net.send({ t: 'start', keys, coop: hostCoop && hostCoop.kind, lvl: hostCoop && hostCoop.lvl, sv: g.m.server, id: g.id, mi });
   beginMatch(g);
 }
 
 // Convidada: a bola e a raquete dela rodam aqui; placar, regras e o resto vêm do host.
-function startGuest(keys, coop, lvl, sv, id) {
-  const g = createReplica(keys, coop, lvl, sv, id);
+function startGuest(keys, coop, lvl, sv, id, mi) {
+  const g = createReplica(keys, coop, lvl, sv, id, mi);
   if (BOT) g.ais[0] = createAI(coop ? 'coop' : BOT_LEVEL, 0);
   beginMatch(g);
   if (coop) net.send({ t: 'cards', list: ui.loadCards() }); // as cartas dela também entram no sorteio (cartas e baús)
@@ -747,7 +758,7 @@ function takeVerdictMsg(g, v) {
 function onNetMessage(msg) {
   const host = isHost(), replica = game && game.replica;
   switch (msg.t) {
-    case 'start': if (!host) startGuest(msg.keys, msg.coop || null, msg.lvl || 1, msg.sv || 0, msg.id || 0); break;
+    case 'start': if (!host) startGuest(msg.keys, msg.coop || null, msg.lvl || 1, msg.sv || 0, msg.id || 0, msg.mi || 0); break;
     case 's': if (replica) pushSnap(game, msg, clock); break;
     case 'e': if (replica) pushEvents(game, msg.ev); break;
     case 'v': if (host && game && game.out) takeVerdictMsg(game, msg); break;

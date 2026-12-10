@@ -50,14 +50,14 @@ export function packEvent(e, ts) {
 
 // ---------- Convidada ----------
 // keys: personagens [host, convidada], como o host mandou. coop: desafio do Modo Conexão ou null (lvl: nível).
-// sv: quem saca primeiro (lado do host) · id: partida.
-export function createReplica(keys, coop = null, lvl = 1, sv = 0, id = 0) {
+// sv: quem saca primeiro (lado do host) · id: partida · mi: missão em que o nível começa (a do host).
+export function createReplica(keys, coop = null, lvl = 1, sv = 0, id = 0, mi = 0) {
   const m = {
     mode: 'online', keys: [keys[1], keys[0]], level: 'normal',
     score: [0, 0], firstServer: flip(sv), server: flip(sv), phase: 'serve', timer: RULES.serveDelay,
     lastScorer: -1, winner: -1, ball: createBall(), paddles: [createPaddle(0), createPaddle(1)], events: [], rally: 0,
   };
-  if (coop) { m.coop = createCoop(coop, lvl); m.ball.tune = m.coop.tune; }
+  if (coop) { m.coop = createCoop(coop, lvl, mi); m.ball.tune = m.coop.tune; }
   const host = m.paddles[1];
   host.remote = true; host.maxWait = Infinity; // a rebatida do host é decidida lá: aqui a bola espera o veredito
   return {

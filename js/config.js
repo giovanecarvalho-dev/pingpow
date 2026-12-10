@@ -20,7 +20,7 @@ if (DEV) {
 }
 
 export const CONFIG = {
-  VERSION: '0.9.10',
+  VERSION: '0.9.11',
   VERSION_LABEL: 'v0.9 Recompensas',
   TITLE: 'PING POW!', // nome provisório, a cliente pode trocar
   DEBUG,
@@ -103,12 +103,16 @@ export const CONFIG = {
       respawn: 1.2,     // s pra aparecer outro objeto depois de pegar um
       maxLetters: 2,    // cartas por nível
       levelHearts: 10,  // corações ao completar um nível
+      missionBias: 3,   // missão que pede um tipo (corações, estrelas): ele aparece N× mais na mesa
       // goal: pontos pra encher a barra · objs: objetos na mesa · radius: distância pra pegar (px; uma ou por tipo)
       // lock: rebatidas seguidas pra abrir cada tipo · move: quanto o objeto anda pros lados (px)
       // assist: cada objeto é de uma (uma prepara, a outra acerta) · obstacles: caixinhas que rebatem a bola
-      // time: segundos pro nível (acabou, tenta de novo) · missions: objetivos no lugar da barra de pontos
+      // time: segundos pra cada missão (acabou, tenta de novo a partir dela: as cumpridas ficam salvas no celular)
+      // missions: objetivos no lugar da barra de pontos
       //   hearts: n corações sem deixar cair · stars: n estrelas de cada uma · alternate: n objetos alternando
       //   quem pega · streak: pegar um objeto depois de n rebatidas seguidas
+      // 09/12 (cliente presa no nível 5): eram 150 s pras 4 missões e o tempo esgotado voltava pra 1ª. Com CPUs
+      // "humanas" o nível 5 fechava 1 vez em 40; agora cada missão tem o seu tempo e fica salva.
       levels: [
         { name: 'Primeiros encontros', goal: 70, objs: 3, radius: 16, ball: { start: 190, up: 1.01, max: 330 },
           kinds: { heart: 5, flower: 3, star: 2, letter: 1 }, lock: { star: 3 } },
@@ -119,13 +123,13 @@ export const CONFIG = {
           radius: { heart: 16, flower: 13, star: 10, plane: 12, letter: 14 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
           kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { plane: 4 },
           missions: [{ t: 'hearts', n: 3 }, { t: 'stars', n: 2 }] },
-        { name: 'Conexão', objs: 4, move: 20, obstacles: 1, time: 100, ball: { start: 225, up: 1.015, max: 470 },
+        { name: 'Conexão', objs: 4, move: 20, obstacles: 1, time: 75, ball: { start: 225, up: 1.015, max: 470 },
           radius: { heart: 14, flower: 12, star: 10, plane: 11, letter: 13 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
           kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { star: 3, plane: 5 },
           missions: [{ t: 'alternate', n: 5 }, { t: 'streak', n: 6 }] },
-        { name: 'Para sempre', objs: 5, assist: true, move: 24, obstacles: 2, time: 150, ball: { start: 240, up: 1.02, max: 530 },
-          radius: { heart: 13, flower: 12, star: 10, plane: 11, letter: 13 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
-          kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { flower: 3, star: 5, plane: 6 },
+        { name: 'Para sempre', objs: 5, assist: true, move: 24, obstacles: 2, time: 90, ball: { start: 235, up: 1.015, max: 480 },
+          radius: { heart: 14, flower: 12, star: 12, plane: 11, letter: 13 }, points: { heart: 10, flower: 20, star: 30, plane: 50, letter: 0 },
+          kinds: { heart: 4, flower: 3, star: 3, letter: 1, plane: 1 }, lock: { flower: 3, star: 3, plane: 6 },
           missions: [{ t: 'hearts', n: 3 }, { t: 'stars', n: 2 }, { t: 'alternate', n: 5 }, { t: 'streak', n: 6 }] },
       ],
     },
@@ -292,6 +296,7 @@ export const CONFIG = {
     coop: 'Conexão 💞', coopSub: 'Vocês duas contra o jogo: ou vencem juntas, ou tentam de novo.',
     coopNames: { rally: 'Não deixa cair!', letters: 'Cartas que atravessam a distância', sintonia: 'Nossa Sintonia', bridge: 'Distância não separa 🌉' },
     coopInfo: { rally: 'Meta {i} de {t} · recorde {n}', rallyFree: 'Modo livre · recorde {n}', letters: '{n} cartas abertas · ❤️ {h}', sintonia: 'Nível {n} de {t} · ❤️ {h}',
+      sintoniaDone: 'Os {t} níveis completos ✓ · ❤️ {h}',
       bridge: 'Pontes construídas: {n} · ❤️ {h}' },
     secretName: '🔒 Fase secreta', secretInfo: 'Completem os 5 níveis da Nossa Sintonia 💕',
     secretFound: '🌉 Uma fase secreta apareceu no menu Conexão!',
@@ -308,10 +313,18 @@ export const CONFIG = {
       alternate: 'Peguem {n} objetos alternando: uma, depois a outra',
       streak: 'Peguem um objeto depois de {n} rebatidas seguidas',
     },
-    missionHud: { hearts: '❤️ {k}/{n} sem cair', stars: '⭐ {a}/{n} e {b}/{n}', alternate: '{k}/{n} alternados', streak: '{n} seguidas + objeto' },
+    // HUD dos níveis com missões: "Missão 2/4 · ⏱ 52 · ⭐ 1/2 e 0/2" (streakGo: já fizeram as seguidas, falta o objeto)
+    missionHud: { hearts: '❤️ {k}/{n} sem cair', stars: '⭐ {a}/{n} e {b}/{n}', alternate: '{k}/{n} alternados', streak: '🔥 {r}/{n} seguidas + objeto',
+      streakGo: '🔥 Agora peguem um objeto!' },
+    missionNum: 'Missão {i}/{t} · ',
     missionDone: 'Missão completa! 💕', missionLine: 'Missão {i}/{t}: {txt}', timeHud: '⏱ {s} · ',
     assistHint: 'Cada objeto tem a cor de quem deve pegar: uma prepara, a outra acerta 💕',
-    timeUp: 'O tempo acabou 💔', tryAgain: 'Tentar de novo 💕', timeUpSub: 'Nível {n}: {nome}. O progresso de vocês continua salvo.',
+    timeUp: 'O tempo acabou 💔', tryAgain: 'Tentar de novo 💕',
+    timeUpSub: 'Missão {i} de {t}. As missões que vocês já cumpriram ficam salvas: a próxima tentativa começa daqui 💕',
+    // Menu Conexão: o que tem em cada nível da Nossa Sintonia (aparece ao escolher o nível)
+    lvlGoal: 'Acertem os objetos da mesa pra encher a barra de sintonia 💕',
+    lvlMissions: '{t} missões, uma depois da outra{s}:', lvlTime: ' ({s} s pra cada)',
+    lvlAt: 'Vocês estão na missão {i} de {t}: as anteriores já ficaram salvas ✓', lvlDone: 'Nível completo ✓',
     coopHere: '📱 Neste celular', coopHost: '🌐 Online: criar sala', roomMode: 'Modo: {modo}',
     coopHud: '❤️ {h} · recorde {n}', metaHud: 'Meta: {g} seguidas · ❤️ {h}',
     lettersHud: '💌 {k}/{n} · ❤️ {h}',

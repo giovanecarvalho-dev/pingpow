@@ -586,15 +586,22 @@ function drawBlocks(blocks) {
   }
 }
 
-// Anel pontilhado do tamanho da área em que a bola pega o objeto.
-function zone(x, y, r, color) {
-  g.fillStyle = color;
-  const n = Math.round(r * 2.2);
+// Anel pontilhado do tamanho da área em que a bola pega o objeto. bold: pontos 2×2 com contorno escuro (cor da
+// dona, na assistência: a rosa da Lari some na mesa rosa sem o contorno).
+function zone(x, y, r, color, bold = false) {
+  const n = Math.round(r * 2.2), pts = [];
   for (let i = 0; i < n; i += 2) {
     const a = (i / n) * Math.PI * 2 + time * 0.8;
-    g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 1, 1);
+    pts.push([Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r)]);
   }
+  if (bold) {
+    g.fillStyle = INK;
+    for (const [px, py] of pts) g.fillRect(px - 1, py - 1, 4, 4);
+  }
+  g.fillStyle = color;
+  for (const [px, py] of pts) g.fillRect(px, py, bold ? 2 : 1, bold ? 2 : 1);
 }
+const INK = '#2a1636';
 
 // Objetos do Modo Conexão na mesa: balançam, têm sombra e brilhinhos; travados ficam apagados com cadeado.
 function drawObjs(m, dt) {
@@ -603,9 +610,16 @@ function drawObjs(m, dt) {
     const locked = m.rally < o.n || m.phase !== 'rally' && o.n > 0;
     const y = Math.round(o.y + Math.sin(time * 2.5 + o.x) * 1.5), x = Math.round(o.x);
     const own = o.p >= 0 ? PLAYERS[m.keys[o.p]].color : null; // assistência: a cor de quem deve pegar
-    g.fillStyle = own || C.shadow;
-    g.fillRect(x - 9, Math.round(o.y) + 9, 18, 3);
-    if (!locked) zone(x, Math.round(o.y), radiusOf(lv, o.k), own || 'rgba(255,255,255,.55)');
+    if (own) { // faixa da cor dela com contorno escuro: aparece em qualquer mesa
+      g.fillStyle = INK;
+      g.fillRect(x - 11, Math.round(o.y) + 8, 22, 6);
+      g.fillStyle = own;
+      g.fillRect(x - 10, Math.round(o.y) + 9, 20, 4);
+    } else {
+      g.fillStyle = C.shadow;
+      g.fillRect(x - 9, Math.round(o.y) + 9, 18, 3);
+    }
+    if (!locked) zone(x, Math.round(o.y), radiusOf(lv, o.k), own || 'rgba(255,255,255,.55)', !!own);
     g.globalAlpha = locked ? 0.45 : 1;
     const a = spr.anim(OBJ_SPRITE[o.k]), art = OBJ_ART[o.k];
     if (a) spr.drawAnim(g, a, 0, x, y);

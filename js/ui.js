@@ -48,7 +48,8 @@ function coopInfo() {
     rich(b.querySelector('.nm'), locked ? TEXTS.secretName : TEXTS.coopNames[kind]);
     rich(b.querySelector('small'), locked ? TEXTS.secretInfo
       : kind === 'rally' ? (meta >= metas ? TEXTS.coopInfo.rallyFree : TEXTS.coopInfo.rally).replace('{i}', meta + 1).replace('{t}', metas).replace('{n}', st.best)
-      : TEXTS.coopInfo[kind].replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', h));
+      : (kind === 'sintonia' && secret ? TEXTS.coopInfo.sintoniaDone : TEXTS.coopInfo[kind])
+        .replace('{n}', kind === 'sintonia' ? Math.min(total, Math.max(1, st.best)) : st.best).replace('{t}', total).replace('{h}', h));
   }
   rich($('btn-cards'), TEXTS.myCards.replace('{n}', loadCards().length));
 }
@@ -253,6 +254,10 @@ export function initUI(h) {
 // Níveis da "Nossa Sintonia": os liberados dá pra escolher; os outros aparecem com cadeado.
 function fillLevels() {
   const open = Math.min(COOP.sintonia.levels.length + 1, Math.max(1, loadCoopStats('sintonia').best));
+  const info = document.createElement('div');
+  info.className = 'label lvl-info';
+  info.id = 'lvl-info';
+  info.hidden = true;
   $('coop-levels').replaceChildren(...COOP.sintonia.levels.map((lv, i) => {
     const b = document.createElement('button');
     b.className = 'chip lvl';
@@ -260,7 +265,26 @@ function fillLevels() {
     b.disabled = i + 1 > open;
     rich(b, TEXTS.levelItem.replace('{n}', i + 1).replace('{nome}', lv.name) + (b.disabled ? ' 🔒' : i + 1 < open ? ' ✓' : ''));
     return b;
-  }));
+  }), info);
+}
+
+// Escolheu um nível da Sintonia: o que precisa fazer nele (a barra ou a lista de missões, com o tempo de cada uma)
+// e, se o tempo já acabou numa tentativa, em qual missão vão começar.
+function levelInfo(n) {
+  const lv = COOP.sintonia.levels[n - 1], el = $('lvl-info');
+  if (!lv || !el) return;
+  const lines = [];
+  if (!lv.missions) lines.push(TEXTS.lvlGoal);
+  else {
+    lines.push(TEXTS.lvlMissions.replace('{t}', lv.missions.length).replace('{s}', lv.time ? TEXTS.lvlTime.replace('{s}', lv.time) : ''));
+    const at = progress.missionAt(n);
+    lv.missions.forEach((ms, i) => lines.push((i < at ? '✓ ' : (i + 1) + '. ') + TEXTS.missions[ms.t].replace('{n}', ms.n)));
+    if (at > 0) lines.push(TEXTS.lvlAt.replace('{i}', at + 1).replace('{t}', lv.missions.length));
+  }
+  if (lv.assist) lines.push(TEXTS.assistHint);
+  if (n < Math.max(1, loadCoopStats('sintonia').best)) lines.push(TEXTS.lvlDone);
+  el.replaceChildren(...lines.map((t) => { const d = document.createElement('div'); rich(d, t); return d; }));
+  el.hidden = false;
 }
 
 function initCoop(h) {
@@ -284,6 +308,7 @@ function initCoop(h) {
     if (!c || c.disabled) return;
     lvl = +c.dataset.lvl;
     levels.querySelectorAll('.lvl').forEach((x) => x.classList.toggle('on', x === c));
+    levelInfo(lvl);
     levels.after(where);
     where.hidden = false;
   });
@@ -603,12 +628,15 @@ export function showOver(m, name) {
   show('over');
 }
 
-// Linha do HUD na Sintonia: nível (níveis 1 e 2) ou tempo + progresso da missão (3 a 5).
+// Linha do HUD na Sintonia: nível (níveis 1 e 2) ou qual missão (de quantas), tempo e progresso dela (3 a 5).
 function sintoniaInfo(c, h) {
   if (!c.missions) return TEXTS.levelHud.replace('{n}', c.level).replace('{h}', h);
   const ms = c.missions[c.mi], time = c.time > 0 ? TEXTS.timeHud.replace('{s}', Math.ceil(c.time)) : '';
   if (!ms) return time + '💖';
-  return time + TEXTS.missionHud[ms.t].replace(/\{n\}/g, ms.n).replace('{k}', c.mp.k).replace('{a}', c.mp.a).replace('{b}', c.mp.b);
+  const num = TEXTS.missionNum.replace('{i}', c.mi + 1).replace('{t}', c.missions.length);
+  const tpl = ms.t === 'streak' && c.streak >= ms.n ? TEXTS.missionHud.streakGo : TEXTS.missionHud[ms.t];
+  return num + time + tpl.replace(/\{n\}/g, ms.n).replace('{k}', c.mp.k).replace('{a}', c.mp.a).replace('{b}', c.mp.b)
+    .replace('{r}', Math.min(c.streak, ms.n));
 }
 
 // Fim de nível do Modo Conexão: as duas juntas no retrato.

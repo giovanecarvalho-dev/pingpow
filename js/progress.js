@@ -8,7 +8,8 @@ const ITEMS = REWARDS.items;
 // hearts · ach: { id: quando abriu } · got: recompensas que saíram do baú · use: em uso por tipo
 // meta: metas cumpridas por desafio · read: cartas do jogo já lidas (índice) · chests: baús abertos
 // cpu: vitórias por nível · duo: vitórias de cada personagem (2 Jogadoras e online) · seen: total já visto nas telas
-const blank = () => ({ hearts: 0, ach: {}, got: [], use: {}, meta: {}, read: [], chests: 0, cpu: {}, duo: {}, seen: { ach: 0, items: 0 } });
+// mi: missões já cumpridas por nível da Sintonia (o tempo acabou: a próxima tentativa começa na seguinte)
+const blank = () => ({ hearts: 0, ach: {}, got: [], use: {}, meta: {}, read: [], chests: 0, cpu: {}, duo: {}, seen: { ach: 0, items: 0 }, mi: {} });
 let P = load();
 let notify = () => {}; // (tipo, dado): 'ach' (página nova) | 'item' (recompensa nova)
 
@@ -16,7 +17,12 @@ function load() {
   const p = blank();
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (v && typeof v === 'object') return { ...p, ...v };
+    if (v && typeof v === 'object' && !Array.isArray(v)) { // campo estragado ou de outro tipo volta pro padrão
+      const out = { ...p, ...v };
+      for (const k of Object.keys(p)) if (typeof out[k] !== typeof p[k] || Array.isArray(out[k]) !== Array.isArray(p[k]) || out[k] === null) out[k] = p[k];
+      out.hearts = Math.max(0, Math.round(+out.hearts) || 0);
+      return out;
+    }
     p.hearts = +localStorage.getItem('pingpow.coop.hearts') || 0; // corações de antes da v0.9
   } catch { /* sem storage */ }
   return p;
@@ -97,6 +103,11 @@ export function markSeen(kind) { P.seen[kind] = kind === 'ach' ? achCount() : ow
 // ---------- Desafios e partidas ----------
 export const metaDone = (kind) => P.meta[kind] || 0;
 export function setMeta(kind, n) { if (n > metaDone(kind)) { P.meta[kind] = n; save(); } }
+
+// Nossa Sintonia: missões já cumpridas no nível (só cresce, até completar o nível, que zera pra jogar de novo do começo).
+export const missionAt = (level) => Math.max(0, Math.floor(+P.mi[level]) || 0);
+export function setMission(level, n) { if (n > missionAt(level)) { P.mi[level] = n; save(); } }
+export function clearMission(level) { if (P.mi[level]) { delete P.mi[level]; save(); } }
 
 // Carta do jogo lida (índice em COOP.letters.cards). Todas lidas: página do álbum.
 export function readCard(i) {

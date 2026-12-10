@@ -266,22 +266,33 @@ def t_sintonia(base):
     record('Conexão: Nossa Sintonia (objetos, barra, nível completo e próximo)', t0, ok, text)
 
 
-# Níveis 3 a 5: missões com assistência (nível 3), obstáculo e tempo (nível 4); acabou o tempo, tenta de novo o mesmo nível.
+# Níveis 3 a 5: missões com assistência (nível 3), obstáculo e tempo por missão (nível 4); acabou o tempo, tenta de novo
+# o mesmo nível a partir da missão em que estavam (as cumpridas ficam salvas no celular).
+HUDNAME = 'document.getElementById("name-0").textContent'
 def t_missions(base):
     t0 = time.time()
     ok, text = browser('missions', base + '/?debug=1&bot=easy&coop=sintonia&lvl=3', [
         ['until', 'document.getElementById("version").textContent.length > 0', 20],
         ['until', COOP + ' && ' + COOP + '.state === "PLAYING"', 10],
+        ['expect', HUDNAME + '.includes("Missão 1/2")', 'HUD mostra qual missão e de quantas'],
         ['until', COOP + '.mission >= 1', 120],                       # 1ª missão (corações sem deixar cair)
         ['until', vis('screen-over'), 150],
         ['expect', 'document.getElementById("over-msg").textContent.includes("Nível completo")', 'missões do nível 3 cumpridas'],
         ['until', COOP + '.level === 4 && ' + COOP + '.state === "PLAYING"', 15],
         ['expect', COOP + '.blocks === 1 && ' + COOP + '.time > 50', 'nível 4 com obstáculo e tempo'],
+        ['until', COOP + '.mission >= 1', 150],                       # alternadas cumpridas
+        ['expect', COOP + '.time > 60 && ' + HUDNAME + '.includes("Missão 2/2")', 'missão nova com o tempo cheio'],
+        ['expect', 'gameDebug.progress().mi[4] === 1', 'missão cumprida salva no celular'],
         ['eval', 'gameDebug.time(1)'], ['until', vis('screen-over'), 10],
         ['expect', 'document.getElementById("over-msg").textContent.includes("tempo")', 'acabou o tempo'],
+        ['expect', 'document.getElementById("over-score").textContent.includes("Missão 2 de 2")', 'diz de qual missão continuam'],
         ['until', COOP + '.level === 4 && ' + COOP + '.state === "PLAYING"', 15],   # tenta de novo o mesmo nível
-        ['expect', COOP + '.best >= 4', 'nível 4 continua liberado']])
-    record('Conexão: níveis 3 a 5 (missões, assistência, obstáculo, tempo e tentar de novo)', t0, ok, text)
+        ['expect', COOP + '.best >= 4', 'nível 4 continua liberado'],
+        ['expect', COOP + '.mission === 1 && ' + HUDNAME + '.includes("Missão 2/2")', 'começa da missão em que estavam'],
+        ['until', COOP + '.level === 5 && ' + COOP + '.state === "PLAYING"', 150],  # completou: o próximo nível
+        ['expect', 'gameDebug.progress().mi[4] === undefined', 'nível completo: a missão salva zera'],
+        ['expect', 'gameDebug.progress().ach.sintonia_4 > 0', 'página do nível 4 no álbum']])
+    record('Conexão: níveis 3 a 5 (missões, assistência, obstáculo, tempo por missão e continuar da missão)', t0, ok, text)
 
 
 # Distância não separa: travada até os 5 níveis da Sintonia; depois, as CPUs constroem a ponte e as duas se encontram.
@@ -338,7 +349,10 @@ def t_missions_online(base):
     host = BOOT + [
         ['eval', 'localStorage.setItem("pingpow.coop.best.sintonia", "5")'],
         ['tapsel', '#btn-coop'], ['wait', 0.4], ['tapsel', '[data-coop="sintonia"]'], ['wait', 0.4],
-        ['tapsel', '[data-lvl="5"]'], ['wait', 0.3], ['tapsel', '#btn-coop-host'],
+        ['tapsel', '[data-lvl="5"]'], ['wait', 0.3],
+        ['expect', '!document.getElementById("lvl-info").hidden && document.getElementById("lvl-info").textContent.includes("4 missões")',
+         'o menu mostra as missões do nível'],
+        ['tapsel', '#btn-coop-host'],
         ['until', 'document.getElementById("room-code").textContent.length===4', 25],
         ['save', 'document.getElementById("room-code").textContent', code],
         ['until', vis('hud'), 45], ['expect', COOP + '.level === 5 && ' + COOP + '.blocks === 2', 'host no nível 5'],
@@ -347,8 +361,9 @@ def t_missions_online(base):
         ['tapsel', '#btn-online'], ['wait', 0.4], ['tapsel', '#btn-join'], ['typefile', '#join-code', code, 40], ['tapsel', '#btn-join-go'],
         ['until', vis('hud'), 45], ['wait', 2],
         ['expect', COOP + '.level === 5 && ' + COOP + '.blocks === 2', 'convidada vê os 2 obstáculos'],
-        ['expect', COOP + '.time > 100 && ' + COOP + '.owners >= 3', 'convidada vê o tempo e a cor de cada objeto'],
+        ['expect', COOP + '.time > 40 && ' + COOP + '.owners >= 3', 'convidada vê o tempo e a cor de cada objeto'],
         ['expect', 'document.querySelector("#name-0 .pi") && /\\d/.test(document.getElementById("name-0").textContent)', 'tempo no HUD'],
+        ['expect', HUDNAME + '.includes("Missão 1/4")', 'convidada vê qual missão e de quantas'],
         ['tapsel', '#btn-pause'], ['wait', 0.5], ['tapsel', '#btn-pause-menu'], ['wait', 1]]
     with ThreadPoolExecutor(2) as ex:
         fh = ex.submit(browser, 'missions-host', base + '/?debug=1&bot=easy&online=1', host)

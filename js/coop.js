@@ -16,12 +16,14 @@ export const levelOf = (c) => (c.kind === 'sintonia' ? COOP.sintonia.levels[c.le
 // Distância pra pegar cada tipo de objeto (o nível pode ter uma só ou uma por tipo).
 export const radiusOf = (lv, k) => (k === 'chest' ? CHEST.radius : !lv ? COOP.letters.radius : typeof lv.radius === 'number' ? lv.radius : lv.radius[k] || 12);
 
-// objs: objetos na mesa ({ k: tipo, x, y, n: rebatidas seguidas pra abrir, p: de quem é (assistência); bx/t/a: movimento })
-// score: placar (cartas abertas, pontos) · goal: pontos pra completar · missions/mi/mp: missões, a atual e o progresso
-// time: segundos que faltam (0 = sem tempo) · blocks: obstáculos ({ x, y, w, h })
-export function createCoop(kind, level = 1) {
+// objs: objetos na mesa ({ k: tipo, x, y, n: rebatidas seguidas pra abrir, p: de quem é (assistência); bx/t/a: movimento;
+//   extra: posto pela missão, não volta quando pegam) · score: placar (cartas abertas, pontos) · goal: pontos pra completar
+// missions/mi/mp: missões, a atual e o progresso (mp.w: quem pegou a última alternada)
+// time: segundos que faltam (0 = sem tempo; nos níveis com missões, os da missão atual) · blocks: obstáculos ({ x, y, w, h })
+// mi: missão em que começa (as anteriores já foram cumpridas numa tentativa que acabou no tempo).
+export function createCoop(kind, level = 1, mi = 0) {
   const c = { kind, level, tune: COOP[kind].ball, streak: 0, hearts: 0, score: 0, goal: 0, objs: [], wait: [], last: 0,
-    letters: 0, missions: null, mi: 0, mp: { k: 0, a: 0, b: 0, w: -1 }, time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false,
+    letters: 0, missions: null, mi: 0, mp: blankMp(), time: 0, blocks: [], owner: Math.random() < 0.5 ? 0 : 1, won: false,
     chestIn: CHEST.kinds.includes(kind) ? rand(CHEST.first) : 0, chests: 0 }; // baú surpresa: s de bola em jogo até o próximo
   const half = DEBUG ? 0.5 : 1; // ?debug=1: metade, pros testes
   if (kind === 'rally') { const mt = COOP.rally.metas[level - 1]; c.goal = mt ? Math.ceil(mt.n * half) : 0; } // sem meta: modo livre
@@ -31,12 +33,23 @@ export function createCoop(kind, level = 1) {
     const lv = levelOf(c);
     c.tune = lv.ball;
     c.time = lv.time || 0;
-    if (lv.missions) c.missions = lv.missions.map((ms) => ({ ...ms, n: Math.max(1, Math.ceil(ms.n * half)) }));
-    else c.goal = Math.round(lv.goal * half);
+    if (lv.missions) {
+      c.missions = lv.missions.map((ms) => ({ ...ms, n: Math.max(1, Math.ceil(ms.n * half)) }));
+      c.mi = Math.max(0, Math.min(Math.floor(+mi) || 0, c.missions.length - 1));
+    } else c.goal = Math.round(lv.goal * half);
     for (let i = 0; i < (lv.obstacles || 0); i++) c.blocks.push({ ...spot(c, 40), ...BLOCK });
     for (let i = 0; i < lv.objs; i++) c.objs.push(newObj(c));
+    ensureNeeded(c);
   }
   return c;
+}
+const blankMp = () => ({ k: 0, a: 0, b: 0, w: -1 });
+const WANT = { hearts: 'heart', stars: 'star' }; // missões que pedem um tipo de objeto
+const missionOf = (c) => (c.missions ? c.missions[c.mi] || null : null);
+// Estrelas que ainda faltam pra cada uma (lado 0 e 1), descontando as delas que já estão na mesa.
+function starsMissing(c, ms) {
+  const on = (s) => c.objs.filter((o) => o.k === 'star' && o.p === s).length;
+  return [ms.n - c.mp.a - on(0), ms.n - c.mp.b - on(1)];
 }
 
 // Lugar sorteado na mesa, longe das raquetes, da rede, dos objetos e dos obstáculos.
@@ -52,26 +65,55 @@ function spot(c, margin = 50) {
   return best || { x: T.x + T.w / 2, y: T.y + 70 };
 }
 
-// Sorteia o tipo pelo peso do nível (na mesa, no máximo uma carta e um aviãozinho).
+// Sorteia o tipo pelo peso do nível (na mesa, no máximo uma carta e um aviãozinho). O tipo que a missão atual pede
+// (corações, estrelas) sai missionBias vezes mais.
 function pickKind(c, lv) {
   const has = (k) => c.objs.some((o) => o.k === k);
+  const ms = missionOf(c), want = ms && WANT[ms.t];
   const opts = Object.entries(lv.kinds).filter(([k]) => !((k === 'letter' || k === 'plane') && has(k))
-    && !(k === 'letter' && c.letters >= COOP.sintonia.maxLetters));
+    && !(k === 'letter' && c.letters >= COOP.sintonia.maxLetters)).map(([k, w]) => [k, k === want ? w * COOP.sintonia.missionBias : w]);
   let r = Math.random() * opts.reduce((s, [, w]) => s + w, 0);
   for (const [k, w] of opts) if ((r -= w) <= 0) return k;
   return 'heart';
 }
 
-function newObj(c, k) {
+// Dona do objeto novo (assistência): os donos se alternam. Na missão das estrelas, a estrela vai pra quem ainda
+// precisa de mais (uma que já fez as dela não recebe estrela que não serve pra nada).
+function ownerOf(c, k) {
+  const ms = missionOf(c);
+  if (k === 'star' && ms && ms.t === 'stars') {
+    const [a, b] = starsMissing(c, ms);
+    if (a !== b && (a > 0 || b > 0)) return a > b ? 0 : 1;
+  }
+  const s = c.owner;
+  c.owner = 1 - c.owner;
+  return s;
+}
+
+function newObj(c, k, owner = -1) {
   const lv = levelOf(c);
   if (!k) k = pickKind(c, lv);
   const o = { k, ...spot(c), n: (lv && lv.lock && lv.lock[k]) || 0, p: -1 };
-  if (lv && lv.assist) { o.p = c.owner; c.owner = 1 - c.owner; } // uma prepara, a outra acerta: os donos se alternam
+  if (lv && lv.assist) o.p = owner >= 0 ? owner : ownerOf(c, k); // uma prepara, a outra acerta
   if (lv && lv.move) { // anda de um lado pro outro, sem sair da mesa
     o.bx = o.x; o.t = Math.random() * 6;
     o.a = Math.max(0, Math.min(lv.move, o.x - T.x - 14, T.x + T.w - 14 - o.x));
   }
   return o;
+}
+
+// Missão que pede um tipo (corações, estrelas): se não tem nenhum na mesa (na das estrelas com assistência, nenhuma
+// de quem ainda precisa), põe um a mais na hora. Ele não volta quando pegam (a mesa não fica cheia).
+function ensureNeeded(c) {
+  const ms = missionOf(c), k = ms && WANT[ms.t], lv = levelOf(c);
+  if (!k || !lv) return;
+  const sides = ms.t === 'stars' && lv.assist ? [0, 1].filter((s) => starsMissing(c, ms)[s] > 0) : [-1];
+  for (const s of sides) {
+    if (c.objs.some((o) => o.k === k && (s < 0 || o.p === s))) continue;
+    const o = newObj(c, k, s);
+    o.extra = 1;
+    c.objs.push(o);
+  }
 }
 
 function updateObjs(c, dt) {
@@ -124,7 +166,8 @@ export function progressOf(c) {
   if (!c.missions) return c.goal ? Math.min(1, c.score / c.goal) : 0;
   const ms = c.missions[c.mi], p = c.mp;
   if (!ms) return 1;
-  const part = ms.t === 'stars' ? (Math.min(p.a, ms.n) + Math.min(p.b, ms.n)) / (2 * ms.n) : ms.t === 'streak' ? 0 : Math.min(1, p.k / ms.n);
+  const part = ms.t === 'stars' ? (Math.min(p.a, ms.n) + Math.min(p.b, ms.n)) / (2 * ms.n)
+    : ms.t === 'streak' ? 0.8 * Math.min(1, c.streak / ms.n) : Math.min(1, p.k / ms.n); // seguidas: falta ainda o objeto
   return (c.mi + part) / c.missions.length;
 }
 
@@ -140,18 +183,27 @@ function levelDone(m, c) {
 }
 
 // Missões da "Uma só missão": corações sem deixar cair, estrelas de cada uma, objetos alternados, objeto depois de N seguidas.
+// Cumpriu: a próxima começa com o tempo cheio (e o tipo de objeto que ela pede, se faltar na mesa).
 function missionStep(m, c, o) {
-  const ms = c.missions && c.missions[c.mi];
+  const ms = missionOf(c);
   if (!ms) return;
   const p = c.mp, who = c.last;
   if (ms.t === 'hearts' && o.k === 'heart') p.k++;
   else if (ms.t === 'stars' && o.k === 'star') { if (who === 0) p.a++; else p.b++; }
-  else if (ms.t === 'alternate') { p.k = p.w === who ? 1 : p.k + 1; p.w = who; }
+  else if (ms.t === 'alternate') {
+    // Só conta quando é a vez da outra: a mesma pegar de novo não conta, mas também não zera (antes zerava, e com
+    // CPUs "humanas" a missão fechava 1 vez em 3 no tempo; a cliente via o contador "zerar" sem entender por quê).
+    if (p.w === who) return;
+    p.k++; p.w = who;
+  }
   else if (ms.t === 'streak' && m.rally >= ms.n) p.k = 1;
   const done = ms.t === 'stars' ? p.a >= ms.n && p.b >= ms.n : ms.t === 'streak' ? p.k >= 1 : p.k >= ms.n;
   if (!done) return;
   c.mi++;
-  c.mp = { k: 0, a: 0, b: 0, w: -1 };
+  c.mp = blankMp();
+  const lv = levelOf(c);
+  if (lv && lv.time && c.mi < c.missions.length) c.time = lv.time;
+  ensureNeeded(c);
   m.events.push({ type: 'mission', i: c.mi });
 }
 
@@ -170,7 +222,7 @@ function touchObj(m, c) {
     m.timer = COOP.letters.afterCard; // conta depois que fecham o baú
     return true;
   }
-  if (lv) c.wait.push(COOP.sintonia.respawn);
+  if (lv && !o.extra) c.wait.push(COOP.sintonia.respawn);
   if (o.k === 'letter') { // carta: para o jogo e mostra a mensagem; depois sai de novo
     c.letters++;
     if (c.kind === 'letters') { c.score++; c.hearts += COOP.letters.hearts; }
@@ -187,7 +239,9 @@ function touchObj(m, c) {
   c.score += pts;
   m.events.push({ type: 'collect', k: o.k, side: c.last, x: o.x, y: o.y, pts });
   missionStep(m, c, o);
-  return levelDone(m, c);
+  if (levelDone(m, c)) return true;
+  ensureNeeded(c); // estrelas: a que ainda precisa ganha uma, se não tiver nenhuma dela na mesa
+  return false;
 }
 
 export function updateCoop(m, dt) {
@@ -201,7 +255,7 @@ export function updateCoop(m, dt) {
     if (c.time === 0) {
       c.objs = []; c.wait = [];
       m.phase = 'over';
-      m.events.push({ type: 'timeup', level: c.level });
+      m.events.push({ type: 'timeup', level: c.level, mi: c.mi });
       return;
     }
   }
@@ -248,7 +302,8 @@ function coopStep(m, dt) {
   if (lost >= 0) {
     m.events.push({ type: 'drop', side: lost, x: b.x, y: b.y, streak: m.rally });
     m.rally = c.streak = 0;
-    if (c.missions) { const t = (c.missions[c.mi] || {}).t; if (t === 'hearts' || t === 'alternate') c.mp = { k: 0, a: c.mp.a, b: c.mp.b, w: -1 }; }
+    // Só a dos corações é "sem deixar cair". As alternadas continuam (o texto da missão não pede sequência).
+    if ((missionOf(c) || {}).t === 'hearts') c.mp = { ...blankMp(), a: c.mp.a, b: c.mp.b };
     m.server = lost; // quem deixou cair saca
     m.phase = 'point';
     m.timer = COOP.dropPause;

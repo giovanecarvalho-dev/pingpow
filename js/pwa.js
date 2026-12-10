@@ -7,6 +7,7 @@ import { CONFIG } from './config.js';
 let reg = null;
 
 export function initPWA(onUpdate) {
+  keepStorage();
   const sw = navigator.serviceWorker;
   if (!sw) return;
   const on = CONFIG.OFFLINE && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'));
@@ -34,3 +35,14 @@ export function initPWA(onUpdate) {
 
 export const hasUpdate = () => !!(reg && reg.waiting && navigator.serviceWorker.controller);
 export function applyUpdate() { if (hasUpdate()) reg.waiting.postMessage('skip'); }
+
+// O progresso (corações, álbum, níveis, missões salvas) fica no localStorage. Pede pro navegador não apagar quando o
+// celular fica sem espaço: o Chrome decide sozinho (app instalado ganha), o Safari ignora (o app na Tela de Início já
+// não perde). No Firefox isso abre uma pergunta: lá não pede.
+function keepStorage() {
+  try {
+    const st = navigator.storage;
+    if (!st || !st.persist || /Firefox/.test(navigator.userAgent)) return;
+    st.persisted().then((on) => on || st.persist()).catch(() => {});
+  } catch { /* ok */ }
+}
